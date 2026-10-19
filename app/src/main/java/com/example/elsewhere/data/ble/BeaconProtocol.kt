@@ -4,6 +4,7 @@ import android.bluetooth.le.AdvertiseSettings
 import com.example.elsewhere.domain.model.BeaconCategory
 import com.example.elsewhere.domain.model.BeaconRange
 import com.example.elsewhere.domain.model.Closeness
+import java.io.ByteArrayOutputStream
 import java.util.UUID
 
 /**
@@ -23,9 +24,87 @@ object BeaconProtocol {
     /** Receivers write 1 to wave and 0 to take a wave back. */
     val WAVE_UUID: UUID = UUID.fromString("5e1f0b6a-3c2d-4e8f-9a71-0c4be5e1e0a4")
 
+    /**
+     * Private chats (read, write, notify). A replier writes [guest ID][after seq][text] to tie the
+     * connection to their chat and optionally send a line; empty text only moves the cursor.
+     * A read then returns [more flag] followed by that chat's entries after the cursor, oldest
+     * first, each [seq][from owner][length][text]. The owner notifies a single byte when a chat
+     * changes and the replier reads again. The guest ID is random per Beacon and never broadcast,
+     * so it doubles as the key to the chat.
+     */
+    val CHAT_UUID: UUID = UUID.fromString("5e1f0b6a-3c2d-4e8f-9a71-0c4be5e1e0a5")
+
+    /** Standard Client Characteristic Configuration descriptor, for turning notifications on. */
+    val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+
     const val ID_BYTES = 6
+    const val GUEST_ID_BYTES = 8
     const val MAX_PART_BYTES = 512
     const val PREFERRED_MTU = 517
+
+    private const val CHAT_WRITE_HEADER = GUEST_ID_BYTES + 2
+    private const val ENTRY_HEADER = 5
+
+    data class ChatWrite(val guestId: String, val afterSeq: Int, val text: String)
+
+    data class ChatEntry(val seq: Int, val fromOwner: Boolean, val text: String)
+
+    data class ChatPage(val entries: List<ChatEntry>, val more: Boolean)
+
+    fun encodeChatWrite(guestId: ByteArray, afterSeq: Int, text: String = ""): ByteArray {
+        require(guestId.size == GUEST_ID_BYTES)
+        return guestId + afterSeq.toU16() + text.encodeToByteArray()
+    }
+
+    fun decodeChatWrite(data: ByteArray): ChatWrite? {
+        if (data.size < CHAT_WRITE_HEADER) return null
+        return ChatWrite(
+            guestId = data.copyOfRange(0, GUEST_ID_BYTES).toHex(),
+            afterSeq = data.readU16(GUEST_ID_BYTES),
+            text = data.copyOfRange(CHAT_WRITE_HEADER, data.size).decodeToString(),
+        )
+    }
+
+    /** Entries after [afterSeq], oldest first, as many as fit in one characteristic value. */
+    fun encodeChatPage(entries: List<ChatEntry>, afterSeq: Int): ByteArray {
+        val pending = entries.filter { it.seq > afterSeq }.sortedBy { it.seq }
+        val out = ByteArrayOutputStream()
+        var size = 1
+        var written = 0
+        for (entry in pending) {
+            val text = entry.text.encodeToByteArray()
+            if (size + ENTRY_HEADER + text.size > MAX_PART_BYTES) break
+            out.write(entry.seq.toU16())
+            out.write(if (entry.fromOwner) 1 else 0)
+            out.write(text.size.toU16())
+            out.write(text)
+            size += ENTRY_HEADER + text.size
+            written++
+        }
+        val more: Byte = if (written < pending.size) 1 else 0
+        return byteArrayOf(more) + out.toByteArray()
+    }
+
+    fun decodeChatPage(data: ByteArray): ChatPage? {
+        if (data.isEmpty()) return null
+        val entries = mutableListOf<ChatEntry>()
+        var i = 1
+        while (i < data.size) {
+            if (i + ENTRY_HEADER > data.size) return null
+            val seq = data.readU16(i)
+            val fromOwner = data[i + 2].toInt() == 1
+            val length = data.readU16(i + 3)
+            val start = i + ENTRY_HEADER
+            if (start + length > data.size) return null
+            entries += ChatEntry(seq, fromOwner, data.copyOfRange(start, start + length).decodeToString())
+            i = start + length
+        }
+        return ChatPage(entries, more = data[0].toInt() == 1)
+    }
+
+    private fun Int.toU16(): ByteArray = byteArrayOf((this shr 8).toByte(), this.toByte())
+
+    private fun ByteArray.readU16(at: Int): Int = ((this[at].toInt() and 0xff) shl 8) or (this[at + 1].toInt() and 0xff)
 
     data class Advert(val id: String, val category: BeaconCategory, val range: BeaconRange)
 

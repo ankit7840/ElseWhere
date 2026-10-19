@@ -2,6 +2,13 @@ package com.example.elsewhere.ui.beacon
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
+import com.example.elsewhere.domain.model.BeaconChat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,6 +40,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.elsewhere.domain.model.LiveBeacon
 import com.example.elsewhere.ui.components.EmptyState
+import com.example.elsewhere.ui.permissions.RequestNotificationPermission
 import com.example.elsewhere.ui.theme.BeaconTeal
 import com.example.elsewhere.ui.theme.Danger
 import com.example.elsewhere.ui.theme.Ground
@@ -44,6 +52,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun LiveBeaconScreen(
     onBack: () -> Unit,
+    onOpenChat: (guestId: String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: LiveBeaconViewModel = hiltViewModel(),
 ) {
@@ -52,6 +61,7 @@ fun LiveBeaconScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(16.dp),
     ) {
         IconButton(onClick = onBack) {
@@ -62,13 +72,14 @@ fun LiveBeaconScreen(
             EmptyState("Broadcast ended", "Your Beacon is no longer visible to anyone nearby.")
             OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("Done") }
         } else {
-            LiveContent(live, onStop = viewModel::stop)
+            RequestNotificationPermission()
+            LiveContent(live, onStop = viewModel::stop, onOpenChat = onOpenChat)
         }
     }
 }
 
 @Composable
-private fun LiveContent(beacon: LiveBeacon, onStop: () -> Unit) {
+private fun LiveContent(beacon: LiveBeacon, onStop: () -> Unit, onOpenChat: (guestId: String) -> Unit) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(beacon.id) {
         while (true) {
@@ -98,8 +109,9 @@ private fun LiveContent(beacon: LiveBeacon, onStop: () -> Unit) {
             Stat("Views", beacon.views, Modifier.weight(1f))
             Stat("Waves", beacon.waves, Modifier.weight(1f))
         }
+        Replies(beacon.chats, onOpenChat)
         Text(
-            "Keep the app open while live. Nobody can see who you are.",
+            "Stays live with the screen off or in another app, until it ends or you stop it. Nobody can see who you are.",
             style = MaterialTheme.typography.bodySmall,
             color = MutedText,
         )
@@ -112,6 +124,54 @@ private fun LiveContent(beacon: LiveBeacon, onStop: () -> Unit) {
                 .height(52.dp),
         ) {
             Text("Stop broadcasting")
+        }
+    }
+}
+
+@Composable
+private fun Replies(chats: List<BeaconChat>, onOpenChat: (guestId: String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Replies", style = MaterialTheme.typography.titleMedium)
+        if (chats.isEmpty()) {
+            Text(
+                "People nearby can reply to you privately. Their chats show up here.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MutedText,
+            )
+        }
+        chats.forEach { chat ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Surface)
+                    .border(1.dp, Line, RoundedCornerShape(16.dp))
+                    .clickable { onOpenChat(chat.guestId) }
+                    .padding(16.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(chat.label, style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        chat.messages.lastOrNull()?.let { if (it.fromMe) "You: ${it.text}" else it.text }.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MutedText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (chat.unread > 0) {
+                    Text(
+                        chat.unread.toString(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Ground,
+                        modifier = Modifier
+                            .padding(start = 12.dp)
+                            .background(BeaconTeal, CircleShape)
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
         }
     }
 }

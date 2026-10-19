@@ -14,6 +14,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -25,12 +26,15 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.elsewhere.background.ChatScreenTracker
 import com.example.elsewhere.ui.beacon.LiveBeaconScreen
+import com.example.elsewhere.ui.beacon.OwnerChatScreen
 import com.example.elsewhere.ui.create.CreateScreen
 import com.example.elsewhere.ui.echo.SpotEchoesScreen
 import com.example.elsewhere.ui.footprint.FootprintScreen
 import com.example.elsewhere.ui.map.MapScreen
 import com.example.elsewhere.ui.nearby.NearbyScreen
+import com.example.elsewhere.ui.nearby.ReplyChatScreen
 import com.example.elsewhere.ui.theme.EchoAmber
 import com.example.elsewhere.ui.theme.Ground
 import com.example.elsewhere.ui.theme.MutedText
@@ -47,7 +51,11 @@ private val topLevelTabs = listOf(
 )
 
 @Composable
-fun ElsewhereNavHost(navController: NavHostController = rememberNavController()) {
+fun ElsewhereNavHost(
+    openRequest: String? = null,
+    onOpened: () -> Unit = {},
+    navController: NavHostController = rememberNavController(),
+) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     val showTabs = topLevelTabs.any { currentDestination.isOn(it.route) }
@@ -103,7 +111,10 @@ fun ElsewhereNavHost(navController: NavHostController = rememberNavController())
                 SpotEchoesScreen(onBack = navController::popBackStack)
             }
             composable<NearbyRoute> {
-                NearbyScreen()
+                NearbyScreen(onReply = { beaconId -> navController.navigate(ReplyChatRoute(beaconId)) })
+            }
+            composable<ReplyChatRoute> {
+                ReplyChatScreen(onBack = navController::popBackStack)
             }
             composable<CreateRoute> {
                 CreateScreen(
@@ -113,11 +124,35 @@ fun ElsewhereNavHost(navController: NavHostController = rememberNavController())
                 )
             }
             composable<LiveBeaconRoute> {
-                LiveBeaconScreen(onBack = navController::popBackStack)
+                LiveBeaconScreen(
+                    onBack = navController::popBackStack,
+                    onOpenChat = { guestId -> navController.navigate(OwnerChatRoute(guestId)) },
+                )
+            }
+            composable<OwnerChatRoute> {
+                OwnerChatScreen(onBack = navController::popBackStack)
             }
             composable<FootprintRoute> {
                 FootprintScreen()
             }
+        }
+
+        // A tapped notification: open the chat or live Beacon it is about.
+        LaunchedEffect(openRequest) {
+            val request = openRequest ?: return@LaunchedEffect
+            val route: Any? = when {
+                request == ChatScreenTracker.LIVE_BEACON -> LiveBeaconRoute
+                else -> ChatScreenTracker.guestIdOf(request)?.let(::OwnerChatRoute)
+                    ?: ChatScreenTracker.beaconIdOf(request)?.let(::ReplyChatRoute)
+            }
+            if (route != null) {
+                // A cold start lands on Welcome; skip past it as "Send code" does.
+                if (navController.currentDestination.isOn(WelcomeRoute)) {
+                    navController.navigate(MapRoute) { popUpTo(WelcomeRoute) { inclusive = true } }
+                }
+                navController.navigate(route) { launchSingleTop = true }
+            }
+            onOpened()
         }
     }
 }

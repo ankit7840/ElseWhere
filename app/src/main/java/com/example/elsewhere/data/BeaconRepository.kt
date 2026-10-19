@@ -1,8 +1,12 @@
 package com.example.elsewhere.data
 
 import com.example.elsewhere.domain.model.BeaconDraft
+import com.example.elsewhere.domain.model.ChatEvent
 import com.example.elsewhere.domain.model.LiveBeacon
 import com.example.elsewhere.domain.model.NearbyBeacon
+import com.example.elsewhere.domain.model.ReplyChat
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
 interface BeaconRepository {
@@ -27,4 +31,36 @@ interface BeaconRepository {
     suspend fun toggleWave(beaconId: String)
 
     suspend fun report(beaconId: String)
+
+    // ---- Private chats: one per replier, between them and the Beacon owner ----
+
+    /** Owner: replies in the chat with [guestId] on the live Beacon. */
+    suspend fun replyAsOwner(guestId: String, text: String)
+
+    /** Owner: clears the unread count while the chat is on screen. */
+    fun markChatRead(guestId: String)
+
+    /** Owner: hides the chat and ignores anything more from this replier. */
+    fun blockGuest(guestId: String)
+
+    /** Replier: Beacons whose chats are being kept open, on screen or in the background. */
+    val openChats: StateFlow<Set<String>>
+
+    /**
+     * Replier: connects to a nearby Beacon's owner and keeps the chat open, reconnecting while the
+     * Beacon is in range, until [closeChat] or until it has been out of range for a while.
+     * Safe to call again for a chat that is already open.
+     */
+    fun openChat(beaconId: String)
+
+    fun closeChat(beaconId: String)
+
+    /** Replier: the state of the chat with a nearby Beacon's owner. Observing it does not open it. */
+    fun replyChat(beaconId: String): Flow<ReplyChat>
+
+    /** New lines from the other person in any chat, for notifications. */
+    val chatEvents: SharedFlow<ChatEvent>
+
+    /** Replier: sends a message. Needs [replyChat] to be collected and connected. */
+    suspend fun sendReply(beaconId: String, text: String)
 }

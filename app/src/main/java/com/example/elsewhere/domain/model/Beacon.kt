@@ -49,6 +49,51 @@ data class LiveBeacon(
     val endsAtMillis: Long,
     val views: Int,
     val waves: Int,
+    /** Private chats with people who replied, newest activity first. */
+    val chats: List<BeaconChat> = emptyList(),
+)
+
+/** One line in a private Beacon chat. [fromMe] is relative to the phone showing it. */
+data class ChatMessage(val seq: Int, val text: String, val fromMe: Boolean) {
+    companion object {
+        // 150 UTF-16 units are at most 450 bytes of UTF-8, so a reply fits one 512-byte value.
+        const val MAX_TEXT_LENGTH = 150
+    }
+}
+
+/** The Beacon owner's side of a private chat with one anonymous replier. */
+data class BeaconChat(
+    val guestId: String,
+    /** "Guest 1", "Guest 2"… in the order they first replied. */
+    val label: String,
+    val messages: List<ChatMessage>,
+    val unread: Int,
+)
+
+enum class ChatStatus {
+    Connecting,
+    Connected,
+    OutOfRange,
+
+    /** Left by the replier, or given up after the Beacon was out of range for a while. */
+    Closed,
+}
+
+/** A new line from the other person in a chat, used for notifications. */
+sealed interface ChatEvent {
+    val text: String
+
+    /** For the owner: a replier wrote on the live Beacon. */
+    data class FromGuest(val guestId: String, val label: String, override val text: String) : ChatEvent
+
+    /** For a replier: the owner of a nearby Beacon answered. */
+    data class FromOwner(val beaconId: String, override val text: String) : ChatEvent
+}
+
+/** A replier's side of their private chat with a nearby Beacon's owner. */
+data class ReplyChat(
+    val status: ChatStatus = ChatStatus.Connecting,
+    val messages: List<ChatMessage> = emptyList(),
 )
 
 /** A Beacon another phone is broadcasting within range (BCN-2). */

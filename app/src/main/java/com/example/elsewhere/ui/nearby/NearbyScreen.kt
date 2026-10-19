@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.WavingHand
 import androidx.compose.material3.Button
@@ -50,6 +51,7 @@ import com.example.elsewhere.ui.theme.Surface
 
 @Composable
 fun NearbyScreen(
+    onReply: (beaconId: String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: NearbyViewModel = hiltViewModel(),
 ) {
@@ -69,14 +71,14 @@ fun NearbyScreen(
                     viewModel.startScanning()
                     onStopOrDispose { viewModel.stopScanning() }
                 }
-                BeaconList(viewModel)
+                BeaconList(viewModel, onReply)
             }
         }
     }
 }
 
 @Composable
-private fun BeaconList(viewModel: NearbyViewModel) {
+private fun BeaconList(viewModel: NearbyViewModel, onReply: (beaconId: String) -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var reportingId by remember { mutableStateOf<String?>(null) }
 
@@ -100,6 +102,7 @@ private fun BeaconList(viewModel: NearbyViewModel) {
             BeaconCard(
                 beacon = beacon,
                 onWave = { viewModel.toggleWave(beacon.id) },
+                onReply = { onReply(beacon.id) },
                 onReport = { reportingId = beacon.id },
             )
         }
@@ -117,7 +120,7 @@ private fun BeaconList(viewModel: NearbyViewModel) {
 }
 
 @Composable
-private fun BeaconCard(beacon: NearbyBeacon, onWave: () -> Unit, onReport: () -> Unit) {
+private fun BeaconCard(beacon: NearbyBeacon, onWave: () -> Unit, onReply: () -> Unit, onReport: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -154,6 +157,12 @@ private fun BeaconCard(beacon: NearbyBeacon, onWave: () -> Unit, onReport: () ->
                     Spacer(Modifier.width(8.dp))
                     Text("Wave", color = BeaconTeal)
                 }
+            }
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(onClick = onReply) {
+                Icon(Icons.AutoMirrored.Outlined.Chat, contentDescription = null, tint = BeaconTeal)
+                Spacer(Modifier.width(8.dp))
+                Text("Reply", color = BeaconTeal)
             }
             Spacer(Modifier.weight(1f))
             IconButton(onClick = onReport) {

@@ -5,18 +5,22 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
 import android.os.Build
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import java.io.IOException
 import java.util.UUID
 
 /**
- * One short-lived GATT client connection to a Beacon sender. Each call waits for its callback,
- * so operations run one at a time as Android requires. Callers must hold Bluetooth permissions.
+ * One GATT client connection to a Beacon sender. Each call waits for its callback and calls are
+ * queued, so operations run one at a time as Android requires, even from several coroutines.
+ * Callers must hold Bluetooth permissions.
  */
 @SuppressLint("MissingPermission")
 internal class GattSession private constructor(
@@ -28,6 +32,14 @@ internal class GattSession private constructor(
 
     @Volatile
     private var pending: CompletableDeferred<Any>? = null
+
+    private val operations = Mutex()
+
+    @Volatile
+    private var onNotification: ((UUID) -> Unit)? = null
+
+    /** Completes when the link drops or fails to connect. */
+    val disconnected = CompletableDeferred<Unit>()
 
     suspend fun connect() {
         await<Unit> {
@@ -62,7 +74,29 @@ internal class GattSession private constructor(
         }
     }
 
+    /** Turns on notifications for [uuid]; [onChange] runs on a Binder thread. */
+    @Suppress("DEPRECATION")
+    suspend fun enableNotifications(uuid: UUID, onChange: (UUID) -> Unit) {
+        val characteristic = characteristic(uuid)
+        val descriptor = characteristic.getDescriptor(BeaconProtocol.CCCD_UUID)
+            ?: throw IOException("Characteristic has no notification descriptor")
+        onNotification = onChange
+        if (!requireGatt().setCharacteristicNotification(characteristic, true)) {
+            throw IOException("Couldn't turn on notifications")
+        }
+        val value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+        await<Unit> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                requireGatt().writeDescriptor(descriptor, value) == BluetoothStatusCodes.SUCCESS
+            } else {
+                descriptor.value = value
+                requireGatt().writeDescriptor(descriptor)
+            }
+        }
+    }
+
     private fun close() {
+        disconnected.complete(Unit)
         gatt?.disconnect()
         gatt?.close()
         gatt = null
@@ -74,7 +108,8 @@ internal class GattSession private constructor(
         gatt?.getService(BeaconProtocol.SERVICE_UUID)?.getCharacteristic(uuid)
             ?: throw IOException("Beacon service not found on device")
 
-    private suspend fun <T> await(start: () -> Boolean): T {
+    private suspend fun <T> await(start: () -> Boolean): T = operations.withLock {
+        if (disconnected.isCompleted) throw IOException("Disconnected")
         val deferred = CompletableDeferred<Any>()
         pending = deferred
         if (!start()) {
@@ -82,7 +117,7 @@ internal class GattSession private constructor(
             throw IOException("GATT operation could not start")
         }
         @Suppress("UNCHECKED_CAST")
-        return withTimeout(OPERATION_TIMEOUT_MS) { deferred.await() } as T
+        withTimeout(OPERATION_TIMEOUT_MS) { deferred.await() } as T
     }
 
     private fun complete(value: Any) {
@@ -97,6 +132,7 @@ internal class GattSession private constructor(
         if (status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) {
             complete(Unit)
         } else {
+            disconnected.complete(Unit)
             fail("Connection lost (status $status)")
         }
     }
@@ -129,6 +165,24 @@ internal class GattSession private constructor(
 
     override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
         if (status == BluetoothGatt.GATT_SUCCESS) complete(Unit) else fail("Write failed ($status)")
+    }
+
+    override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+        if (status == BluetoothGatt.GATT_SUCCESS) complete(Unit) else fail("Descriptor write failed ($status)")
+    }
+
+    // Android 13+ calls the overload with the value; older versions call this one.
+    @Deprecated("Used on Android 12 and lower")
+    override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) onNotification?.invoke(characteristic.uuid)
+    }
+
+    override fun onCharacteristicChanged(
+        gatt: BluetoothGatt,
+        characteristic: BluetoothGattCharacteristic,
+        value: ByteArray,
+    ) {
+        onNotification?.invoke(characteristic.uuid)
     }
 
     companion object {

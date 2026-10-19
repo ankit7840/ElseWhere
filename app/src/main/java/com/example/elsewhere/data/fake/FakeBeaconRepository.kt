@@ -1,19 +1,30 @@
 package com.example.elsewhere.data.fake
 
 import com.example.elsewhere.data.BeaconRepository
+import com.example.elsewhere.data.ble.HostChats
 import com.example.elsewhere.di.ApplicationScope
 import com.example.elsewhere.domain.model.BeaconCategory
 import com.example.elsewhere.domain.model.BeaconDraft
+import com.example.elsewhere.domain.model.BeaconException
 import com.example.elsewhere.domain.model.BeaconRange
+import com.example.elsewhere.domain.model.ChatEvent
+import com.example.elsewhere.domain.model.ChatMessage
+import com.example.elsewhere.domain.model.ChatStatus
 import com.example.elsewhere.domain.model.Closeness
 import com.example.elsewhere.domain.model.LiveBeacon
 import com.example.elsewhere.domain.model.NearbyBeacon
+import com.example.elsewhere.domain.model.ReplyChat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -23,8 +34,8 @@ import javax.inject.Singleton
 import kotlin.random.Random
 
 /**
- * In-memory stand-in for the Bluetooth layer. Simulates receivers viewing and waving at the
- * user's live Beacon, and a fixed set of Beacons in range.
+ * In-memory stand-in for the Bluetooth layer. Simulates receivers viewing, waving at and
+ * replying to the user's live Beacon, and a fixed set of Beacons in range whose owners answer.
  */
 @Singleton
 class FakeBeaconRepository @Inject constructor(
@@ -38,6 +49,8 @@ class FakeBeaconRepository @Inject constructor(
     override val nearbyBeacons: StateFlow<List<NearbyBeacon>> = _nearbyBeacons.asStateFlow()
 
     private var broadcastJob: Job? = null
+    private var hostChats = HostChats()
+    private val replies = MutableStateFlow<Map<String, List<ChatMessage>>>(emptyMap())
 
     override fun startScanning() = Unit
 
@@ -56,6 +69,7 @@ class FakeBeaconRepository @Inject constructor(
             views = 0,
             waves = 0,
         )
+        hostChats = HostChats()
         _liveBeacon.value = beacon
         broadcastJob?.cancel()
         broadcastJob = scope.launch { simulateAudience(beacon.endsAtMillis) }
@@ -78,13 +92,77 @@ class FakeBeaconRepository @Inject constructor(
         _nearbyBeacons.update { list -> list.filterNot { it.id == beaconId } }
     }
 
+    override suspend fun replyAsOwner(guestId: String, text: String) {
+        if (_liveBeacon.value == null) throw BeaconException("Your Beacon has ended.")
+        if (!hostChats.reply(guestId, text)) throw BeaconException("Couldn't send that reply.")
+        publishChats()
+    }
+
+    override fun markChatRead(guestId: String) {
+        hostChats.markRead(guestId)
+        publishChats()
+    }
+
+    override fun blockGuest(guestId: String) {
+        hostChats.block(guestId)
+        publishChats()
+    }
+
+    private val _openChats = MutableStateFlow<Set<String>>(emptySet())
+    override val openChats: StateFlow<Set<String>> = _openChats.asStateFlow()
+
+    private val _chatEvents = MutableSharedFlow<ChatEvent>(extraBufferCapacity = 16)
+    override val chatEvents: SharedFlow<ChatEvent> = _chatEvents.asSharedFlow()
+
+    override fun openChat(beaconId: String) {
+        _openChats.update { it + beaconId }
+    }
+
+    override fun closeChat(beaconId: String) {
+        _openChats.update { it - beaconId }
+    }
+
+    override fun replyChat(beaconId: String): Flow<ReplyChat> = combine(_openChats, replies) { open, all ->
+        ReplyChat(if (beaconId in open) ChatStatus.Connected else ChatStatus.Closed, all[beaconId].orEmpty())
+    }
+
+    override suspend fun sendReply(beaconId: String, text: String) {
+        if (beaconId !in _openChats.value) throw BeaconException("This chat has ended.")
+        addReply(beaconId, text.trim(), fromMe = true)
+        scope.launch {
+            delay(Random.nextLong(1_500, 3_000))
+            val answer = ownerAnswers.random()
+            addReply(beaconId, answer, fromMe = false)
+            _chatEvents.tryEmit(ChatEvent.FromOwner(beaconId, answer))
+        }
+    }
+
+    private fun addReply(beaconId: String, text: String, fromMe: Boolean) {
+        replies.update { all ->
+            val thread = all[beaconId].orEmpty()
+            all + (beaconId to thread + ChatMessage(thread.size + 1, text, fromMe))
+        }
+    }
+
+    private fun publishChats() {
+        _liveBeacon.update { it?.copy(chats = hostChats.snapshot()) }
+    }
+
     private suspend fun simulateAudience(endsAtMillis: Long) {
         while (scope.isActive && System.currentTimeMillis() < endsAtMillis) {
             delay(Random.nextLong(2_000, 5_000))
+            val guestId = "guest${Random.nextInt(3)}"
+            val line = guestLines.random()
+            if (Random.nextInt(4) == 0 && hostChats.receive(guestId, line)) {
+                hostChats.snapshot().find { it.guestId == guestId }?.let {
+                    _chatEvents.tryEmit(ChatEvent.FromGuest(guestId, it.label, line))
+                }
+            }
             _liveBeacon.update { live ->
                 live?.copy(
                     views = live.views + 1,
                     waves = live.waves + if (Random.nextInt(3) == 0) 1 else 0,
+                    chats = hostChats.snapshot(),
                 )
             }
         }
@@ -92,6 +170,9 @@ class FakeBeaconRepository @Inject constructor(
     }
 
     private companion object {
+        val guestLines = listOf("Where exactly?", "Is this still on?", "On my way!", "Can I bring a friend?")
+        val ownerAnswers = listOf("Yes, still here!", "Near the main entrance.", "Come by, I'll wave.", "Thanks!")
+
         val sampleNearby = listOf(
             NearbyBeacon(
                 "b1", "Free chai at the Music Club stall till 6. Come say hi!",

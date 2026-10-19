@@ -3,6 +3,7 @@ package com.example.elsewhere.data.ble
 import com.example.elsewhere.domain.model.BeaconCategory
 import com.example.elsewhere.domain.model.BeaconDraft
 import com.example.elsewhere.domain.model.BeaconRange
+import com.example.elsewhere.domain.model.ChatMessage
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,5 +56,59 @@ class BeaconProtocolTest {
         assertTrue(BeaconProtocol.needsPartB(a))
         assertEquals(text, BeaconProtocol.joinMessage(a, b))
         assertArrayEquals(text.encodeToByteArray(), a + b)
+    }
+
+    @Test
+    fun `chat write round-trips guest id, cursor and text`() {
+        val guest = byteArrayOf(1, 2, 3, 4, 5, 6, 7, -1)
+        val write = BeaconProtocol.decodeChatWrite(BeaconProtocol.encodeChatWrite(guest, 300, "कहाँ हो?"))!!
+
+        assertEquals("01020304050607ff", write.guestId)
+        assertEquals(300, write.afterSeq)
+        assertEquals("कहाँ हो?", write.text)
+        assertNull(BeaconProtocol.decodeChatWrite(ByteArray(4)))
+    }
+
+    @Test
+    fun `chat page holds only entries after the cursor, oldest first`() {
+        val entries = listOf(
+            BeaconProtocol.ChatEntry(2, fromOwner = true, text = "Stall 4"),
+            BeaconProtocol.ChatEntry(1, fromOwner = false, text = "Where?"),
+            BeaconProtocol.ChatEntry(3, fromOwner = false, text = "Thanks"),
+        )
+        val page = BeaconProtocol.decodeChatPage(BeaconProtocol.encodeChatPage(entries, afterSeq = 1))!!
+
+        assertEquals(listOf(2, 3), page.entries.map { it.seq })
+        assertTrue(page.entries[0].fromOwner)
+        assertEquals("Stall 4", page.entries[0].text)
+        assertFalse(page.more)
+    }
+
+    @Test
+    fun `long chats are paged within one characteristic value`() {
+        // Longest replies in Devanagari: 450 bytes each, so only one fits per page.
+        val text = "क".repeat(ChatMessage.MAX_TEXT_LENGTH)
+        val entries = (1..3).map { BeaconProtocol.ChatEntry(it, fromOwner = false, text = text) }
+
+        val first = BeaconProtocol.encodeChatPage(entries, afterSeq = 0)
+        val page = BeaconProtocol.decodeChatPage(first)!!
+
+        assertTrue(first.size <= BeaconProtocol.MAX_PART_BYTES)
+        assertEquals(listOf(1), page.entries.map { it.seq })
+        assertTrue(page.more)
+        assertEquals(text, page.entries[0].text)
+    }
+
+    @Test
+    fun `longest reply fits one write after a 517 MTU`() {
+        val write = BeaconProtocol.encodeChatWrite(ByteArray(BeaconProtocol.GUEST_ID_BYTES), 0, "क".repeat(ChatMessage.MAX_TEXT_LENGTH))
+        assertTrue(write.size <= BeaconProtocol.PREFERRED_MTU - 3)
+    }
+
+    @Test
+    fun `truncated chat pages are rejected`() {
+        val page = BeaconProtocol.encodeChatPage(listOf(BeaconProtocol.ChatEntry(1, false, "Hello")), 0)
+        assertNull(BeaconProtocol.decodeChatPage(page.copyOfRange(0, page.size - 2)))
+        assertNull(BeaconProtocol.decodeChatPage(ByteArray(0)))
     }
 }
