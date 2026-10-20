@@ -1,6 +1,6 @@
 # Elsewhere: Project Progress
 
-_Last updated: 19 Oct 2026_
+_Last updated: 20 Oct 2026_
 
 Elsewhere is an anonymous Android app for talking to the people and places right around you. It has two features:
 
@@ -96,6 +96,27 @@ Notification tap ──► the chat it's about, or Live Beacon
   - A chat closes by itself after the Beacon has been out of range for 2 minutes. **Reconnect** reopens it.
 - **Scanning is shared:** Nearby and open chats can both use it without one switching it off for the other.
 
+### Milestone 4: reply outbox
+- Replies no longer fail when the owner is out of range. They wait on the replier's phone as **Pending** and are sent automatically on the next connection.
+- A reply switches to **Delivered** once it comes back from the owner's phone with a message number.
+- Pending replies can be **deleted** before they're delivered.
+- **No duplicates:** each reply carries a client ID. The owner's phone stores a resent reply only once, and the replier uses the ID to match the delivered copy to its pending one.
+- **Reconnecting:** with pending replies, the chat keeps trying for **30 minutes** instead of 2. It also reopens on its own when the Beacon is seen again.
+
+### Milestone 5: radar redesign of Nearby
+- **Layout:** Nearby is now an animated radar.
+  - You are at the center, and Beacons are placed by signal strength: closer to the center means a stronger signal.
+  - **Position around the circle is not direction.** Bluetooth LE gives no bearing, so each Beacon gets a fixed slot. The screen says this plainly.
+- **Nodes:** each shows its category icon, a callout with closeness and the first line of the message, and a green dot while a chat is open. Tapping a node shows its card below, with Wave, Reply and Report.
+- **Animation:**
+  - A rotating sweep and a pulsing center while scanning.
+  - New nodes pop in with a spring.
+  - Nodes glow as the sweep passes them and glide as the signal changes.
+  - The selected node pulses.
+  - Animation values are read only while drawing and positioning, so the screen doesn't rebuild every frame. The radar stays still when system animations are turned off.
+- **Getting closer / farther:** an ↑ or ↓ cue, based on the signal changing by 5 dB or more over about 10 seconds.
+- **List view:** still available. The Radar/List switch sits in the header, and the categories are on one scrolling row.
+
 ### Fixes along the way
 - The background task that cleans up old Beacons no longer leaks after a scan fails.
 - Chat state on the owner's phone is protected against simultaneous Bluetooth callbacks.
@@ -114,8 +135,8 @@ Service UUID `5e1f0b6a-3c2d-4e8f-9a71-0c4be5e1e0a1`. The other characteristics u
 | Chat | `…e0a5` | Read, write, notify | Private chats (details below) |
 
 - **Advertisement:** 8 bytes of service data: a 6-byte Beacon ID, the category and the range. This fits the 31-byte limit of standard advertising.
-- **Chat write:** `[guest ID 8][last message number seen, 2 bytes][text]`. Empty text only updates the last message number.
-- **Chat read:** `[more flag]` followed by entries `[message number 2][from owner 1][length 2][text]`. It returns only messages after the last number seen, oldest first, as many as fit in 512 bytes.
+- **Chat write:** `[guest ID 8][last message number seen, 2 bytes][client ID 2][text]`. Empty text only updates the last message number. The client ID is the replier's own number for the line, and the owner stores each one only once.
+- **Chat read:** `[more flag]` followed by entries `[message number 2][from owner 1][client ID 2][length 2][text]`. It returns only messages after the last number seen, oldest first, as many as fit in 512 bytes.
 - **Ping:** the owner's phone sends a 1-byte notification when a chat changes, and the replier reads it again.
 - **Signal-strength cutoffs:** Room −80 dBm, Venue −95 dBm. These are **uncalibrated guesses**.
 
@@ -127,11 +148,14 @@ The code lives in `data/ble/BeaconProtocol.kt`, `BleBeaconRepository.kt`, `GattS
 
 - **Real Bluetooth** needs two physical Android phones. Emulators have no Bluetooth.
 - **Emulator or quick UI check:** set `buildConfigField("boolean", "FAKE_BEACONS", "true")` in `app/build.gradle.kts`. Fake mode simulates guests who reply and Beacon owners who answer.
-- **Unit tests:** `./gradlew :app:testDebugUnitTest`. All 21 pass:
+- **Unit tests:** `./gradlew :app:testDebugUnitTest`. All 30 pass:
   - `BeaconProtocolTest` (10)
-  - `HostChatsTest` (4)
+  - `HostChatsTest` (5)
+  - `RadarLayoutTest` (4)
+  - `SignalTrendsTest` (4)
   - `FakeEchoRepositoryTest` (3)
   - `DraftRulesTest` (4)
+- **Run on a phone:** connect it with USB debugging on, then run `./gradlew :app:installDebug`.
 - **Lint:** `./gradlew :app:lintDebug` reports no errors. The warnings are only about newer library versions.
 
 **What to check on real phones:**
@@ -139,7 +163,9 @@ The code lives in `data/ble/BeaconProtocol.kt`, `BleBeaconRepository.kt`, `GattS
 2. Lock A's screen. B replies, and A gets a notification.
 3. Reply on B, then press Home. A answers, and B gets a notification.
 4. Walk apart until the chat shows "Out of range", then come back. It reconnects.
-5. Test on Android 12 or older **and** Android 13 or newer, since those versions use different Bluetooth calls.
+5. **Outbox:** turn A's Bluetooth off and send from B. The message stays Pending. Turn Bluetooth back on and open Nearby on B. It switches to Delivered.
+6. **Radar:** walk toward A. The node should glide toward the center and show ↑ Getting closer.
+7. Test on Android 12 or older **and** Android 13 or newer, since those versions use different Bluetooth calls.
 
 ---
 
@@ -155,6 +181,7 @@ The code lives in `data/ble/BeaconProtocol.kt`, `BleBeaconRepository.kt`, `GattS
 | Persistence | Beacons and chats are kept in memory, so they're lost if the app is force-stopped or killed |
 | Friends audience | The option exists, but there is no friends system |
 | Delivery | Bluetooth delivery isn't guaranteed. Not suitable as the only channel for emergencies. |
+| Outbox | Pending replies live in memory and are lost if the app is killed. If the Beacon has ended, they stay Pending, because the phone can't tell an ended Beacon from one that moved away. |
 
 ---
 
@@ -175,6 +202,15 @@ The code lives in `data/ble/BeaconProtocol.kt`, `BleBeaconRepository.kt`, `GattS
   - Check idle chats every 30–60 s instead of every 5 s, and use a low-power connection priority.
   - Limit how often scan results update the screen.
   - Back off on retries.
+
+**Direction on the radar**
+- Today the radar shows distance and a closer/farther trend, but not direction.
+- **Compass "find" mode:** you turn slowly in a circle, and the app points toward the heading with the strongest signal. It works on all phones, accurate to about ±45°.
+- **Precise direction with UWB:** about ±5°, but only on phones with Ultra-Wideband chips, using Jetpack UWB.
+- Both must be **opt-in by the sender**, for example a "Let people find me" switch, to keep the promise that receivers get only rough closeness.
+
+**Reply outbox**
+- Send the Beacon's end time along with it, so pending replies to a Beacon that has ended can be marked "Not delivered" instead of staying Pending.
 
 **Who it's for**
 - Best fits are crowded events where mobile networks jam (college fests, concerts), anonymous help requests, places with no signal, lost & found, and place-based tips through Echoes.
