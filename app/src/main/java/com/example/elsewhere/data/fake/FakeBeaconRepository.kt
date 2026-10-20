@@ -122,19 +122,35 @@ class FakeBeaconRepository @Inject constructor(
         _openChats.update { it - beaconId }
     }
 
-    override fun replyChat(beaconId: String): Flow<ReplyChat> = combine(_openChats, replies) { open, all ->
-        ReplyChat(if (beaconId in open) ChatStatus.Connected else ChatStatus.Closed, all[beaconId].orEmpty())
+    // Simulated outbox: each line shows as pending for a moment before it is "delivered".
+    private val pending = MutableStateFlow<Map<String, List<ChatMessage>>>(emptyMap())
+    private var nextPendingId = 1
+
+    override fun replyChat(beaconId: String): Flow<ReplyChat> = combine(_openChats, replies, pending) { open, all, waiting ->
+        ReplyChat(
+            if (beaconId in open) ChatStatus.Connected else ChatStatus.Closed,
+            all[beaconId].orEmpty() + waiting[beaconId].orEmpty(),
+        )
     }
 
-    override suspend fun sendReply(beaconId: String, text: String) {
-        if (beaconId !in _openChats.value) throw BeaconException("This chat has ended.")
-        addReply(beaconId, text.trim(), fromMe = true)
+    override fun sendReply(beaconId: String, text: String) {
+        openChat(beaconId)
+        val line = ChatMessage(0, text.trim(), fromMe = true, pendingId = nextPendingId++)
+        pending.update { it + (beaconId to it[beaconId].orEmpty() + line) }
         scope.launch {
+            delay(Random.nextLong(1_000, 2_000))
+            if (pending.value[beaconId].orEmpty().none { it.pendingId == line.pendingId }) return@launch
+            deletePending(beaconId, line.pendingId!!)
+            addReply(beaconId, line.text, fromMe = true)
             delay(Random.nextLong(1_500, 3_000))
             val answer = ownerAnswers.random()
             addReply(beaconId, answer, fromMe = false)
             _chatEvents.tryEmit(ChatEvent.FromOwner(beaconId, answer))
         }
+    }
+
+    override fun deletePending(beaconId: String, pendingId: Int) {
+        pending.update { all -> all + (beaconId to all[beaconId].orEmpty().filterNot { it.pendingId == pendingId }) }
     }
 
     private fun addReply(beaconId: String, text: String, fromMe: Boolean) {

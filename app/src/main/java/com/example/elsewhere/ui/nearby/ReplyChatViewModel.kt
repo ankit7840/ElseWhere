@@ -7,8 +7,6 @@ import androidx.navigation.toRoute
 import com.example.elsewhere.background.BeaconNotifications
 import com.example.elsewhere.background.ChatScreenTracker
 import com.example.elsewhere.data.BeaconRepository
-import com.example.elsewhere.domain.model.BeaconException
-import com.example.elsewhere.domain.model.ChatStatus
 import com.example.elsewhere.domain.model.NearbyBeacon
 import com.example.elsewhere.domain.model.ReplyChat
 import com.example.elsewhere.ui.navigation.ReplyChatRoute
@@ -20,7 +18,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class ReplyChatUiState(
@@ -28,10 +25,8 @@ data class ReplyChatUiState(
     val beacon: NearbyBeacon? = null,
     val chat: ReplyChat = ReplyChat(),
     val draft: String = "",
-    val isSending: Boolean = false,
-    val error: String? = null,
 ) {
-    val canSend: Boolean get() = chat.status == ChatStatus.Connected && !isSending
+    val hasPending: Boolean get() = chat.messages.any { it.isPending }
 }
 
 @HiltViewModel
@@ -76,22 +71,18 @@ class ReplyChatViewModel @Inject constructor(
     fun leave() = beaconRepository.closeChat(beaconId)
 
     fun updateDraft(text: String) {
-        form.update { it.copy(draft = text, error = null) }
+        form.update { it.copy(draft = text) }
     }
 
+    /** Queues the line; it goes out now if connected, or when the Beacon is back in range. */
     fun send() {
         val text = form.value.draft.trim()
-        if (text.isEmpty() || form.value.isSending) return
-        form.update { it.copy(isSending = true, error = null) }
-        viewModelScope.launch {
-            try {
-                beaconRepository.sendReply(beaconId, text)
-                form.update { it.copy(draft = "", isSending = false) }
-            } catch (e: BeaconException) {
-                form.update { it.copy(isSending = false, error = e.message) }
-            }
-        }
+        if (text.isEmpty()) return
+        beaconRepository.sendReply(beaconId, text)
+        form.update { it.copy(draft = "") }
     }
+
+    fun deletePending(pendingId: Int) = beaconRepository.deletePending(beaconId, pendingId)
 
     override fun onCleared() {
         // Only a chat the user took part in stays open in the background after the screen goes.

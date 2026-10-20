@@ -3,7 +3,6 @@ package com.example.elsewhere.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,10 +21,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import com.example.elsewhere.domain.model.ChatMessage
 import com.example.elsewhere.ui.theme.BeaconTeal
@@ -34,11 +35,15 @@ import com.example.elsewhere.ui.theme.Line
 import com.example.elsewhere.ui.theme.MutedText
 import com.example.elsewhere.ui.theme.Surface
 
-/** A private Beacon chat: messages oldest first, with [header] above them. */
+/**
+ * A private Beacon chat: messages oldest first, with [header] above them. With
+ * [onDeletePending], the user's own lines show Pending or Delivered and pending ones can be deleted.
+ */
 @Composable
 fun ChatMessages(
     messages: List<ChatMessage>,
     modifier: Modifier = Modifier,
+    onDeletePending: ((pendingId: Int) -> Unit)? = null,
     header: @Composable () -> Unit = {},
 ) {
     val listState = rememberLazyListState()
@@ -53,13 +58,22 @@ fun ChatMessages(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item { header() }
-        items(messages, key = { it.seq }) { ChatBubble(it) }
+        items(messages, key = { it.key }) { message ->
+            ChatBubble(
+                message = message,
+                showDelivery = onDeletePending != null,
+                onDelete = { message.pendingId?.let { onDeletePending?.invoke(it) } },
+            )
+        }
     }
 }
 
 @Composable
-private fun ChatBubble(message: ChatMessage) {
-    Box(Modifier.fillMaxWidth(), contentAlignment = if (message.fromMe) Alignment.CenterEnd else Alignment.CenterStart) {
+private fun ChatBubble(message: ChatMessage, showDelivery: Boolean, onDelete: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = if (message.fromMe) Alignment.End else Alignment.Start,
+    ) {
         val shape = RoundedCornerShape(18.dp)
         Text(
             message.text,
@@ -67,6 +81,7 @@ private fun ChatBubble(message: ChatMessage) {
             color = if (message.fromMe) Ground else MaterialTheme.colorScheme.onSurface,
             modifier = Modifier
                 .widthIn(max = 300.dp)
+                .alpha(if (message.isPending) 0.6f else 1f)
                 .then(
                     if (message.fromMe) {
                         Modifier.background(BeaconTeal, shape)
@@ -76,6 +91,20 @@ private fun ChatBubble(message: ChatMessage) {
                 )
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         )
+        if (showDelivery && message.fromMe) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (message.isPending) "Pending" else "Delivered",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MutedText,
+                )
+                if (message.isPending) {
+                    TextButton(onClick = onDelete) {
+                        Text("Delete", style = MaterialTheme.typography.labelSmall, color = MutedText)
+                    }
+                }
+            }
+        }
     }
 }
 

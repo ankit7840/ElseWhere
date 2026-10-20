@@ -14,7 +14,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,7 +52,11 @@ fun ReplyChatScreen(
                 title = {
                     Column {
                         Text("Private chat")
-                        Text(statusLabel(state.chat.status), style = MaterialTheme.typography.labelMedium, color = MutedText)
+                        Text(
+                            statusLabel(state.chat.status, state.hasPending),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MutedText,
+                        )
                     }
                 },
                 navigationIcon = {
@@ -62,7 +65,9 @@ fun ReplyChatScreen(
                     }
                 },
                 actions = {
-                    if (state.chat.status != ChatStatus.Closed) {
+                    if (state.chat.status == ChatStatus.Closed) {
+                        TextButton(onClick = viewModel::reconnect) { Text("Reconnect", color = BeaconTeal) }
+                    } else {
                         TextButton(
                             onClick = {
                                 viewModel.leave()
@@ -75,22 +80,13 @@ fun ReplyChatScreen(
             )
         },
         bottomBar = {
-            if (state.chat.status == ChatStatus.Closed) {
-                OutlinedButton(
-                    onClick = viewModel::reconnect,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                ) { Text("Reconnect", color = BeaconTeal) }
-            } else {
-                ChatInput(
-                    value = state.draft,
-                    onValueChange = viewModel::updateDraft,
-                    canSend = state.canSend,
-                    onSend = viewModel::send,
-                    error = state.error,
-                )
-            }
+            // Sending always works: out of range, the line waits in the outbox.
+            ChatInput(
+                value = state.draft,
+                onValueChange = viewModel::updateDraft,
+                canSend = true,
+                onSend = viewModel::send,
+            )
         },
     ) { padding ->
         RequestNotificationPermission()
@@ -107,6 +103,7 @@ fun ReplyChatScreen(
                 ChatMessages(
                     messages = state.chat.messages,
                     modifier = Modifier.fillMaxSize(),
+                    onDeletePending = viewModel::deletePending,
                     header = { BeaconHeader(state.beacon, hasMessages = state.chat.messages.isNotEmpty()) },
                 )
             }
@@ -140,9 +137,11 @@ private fun BeaconHeader(beacon: NearbyBeacon?, hasMessages: Boolean) {
     }
 }
 
-private fun statusLabel(status: ChatStatus): String = when (status) {
+private fun statusLabel(status: ChatStatus, hasPending: Boolean): String = when (status) {
     ChatStatus.Connecting -> "Connecting…"
     ChatStatus.Connected -> "Connected over Bluetooth"
-    ChatStatus.OutOfRange -> "Out of range. Move closer to reconnect."
-    ChatStatus.Closed -> "Chat ended"
+    ChatStatus.OutOfRange ->
+        if (hasPending) "Out of range. Pending messages send when you're close again." else "Out of range. Move closer to reconnect."
+    ChatStatus.Closed ->
+        if (hasPending) "Paused. Pending messages send when the Beacon is nearby." else "Chat ended"
 }

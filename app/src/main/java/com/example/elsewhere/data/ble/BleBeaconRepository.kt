@@ -66,6 +66,7 @@ import java.io.IOException
 import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.random.Random
@@ -357,7 +358,7 @@ class BleBeaconRepository @Inject constructor(
             BeaconProtocol.CHAT_UUID -> {
                 val write = value?.let(BeaconProtocol::decodeChatWrite) ?: return
                 chatBindings[device.address] = ChatBinding(device, write.guestId, write.afterSeq)
-                if (write.text.isNotEmpty() && hostChats.receive(write.guestId, write.text)) {
+                if (write.text.isNotEmpty() && hostChats.receive(write.guestId, write.text, write.clientId)) {
                     publishState()
                     notifyGuest(write.guestId)
                     hostChats.snapshot().find { it.guestId == write.guestId }?.let { chat ->
@@ -559,6 +560,8 @@ class BleBeaconRepository @Inject constructor(
             map + (advert.id to updated)
         }
         maybeFetchMessage(advert.id)
+        // Back in range with undelivered replies: reopen the chat so they go out.
+        if (!outbox.value[advert.id].isNullOrEmpty() && seen.value[advert.id]?.hidden != true) openChat(advert.id)
     }
 
     private fun maybeFetchMessage(id: String) {
@@ -644,6 +647,13 @@ class BleBeaconRepository @Inject constructor(
     private val chatLinks = ConcurrentHashMap<String, ChatLink>()
     private val replyMessages = MutableStateFlow<Map<String, List<ChatMessage>>>(emptyMap())
 
+    // Lines written but not yet seen back from the owner, oldest first. Each is resent on every
+    // new link until its client ID comes back in a chat page; the owner ignores repeats.
+    private data class Pending(val clientId: Int, val text: String)
+
+    private val outbox = MutableStateFlow<Map<String, List<Pending>>>(emptyMap())
+    private val clientIdCounters = ConcurrentHashMap<String, AtomicInteger>()
+
     // Open chats run in the app scope, so they carry on when the screen closes. BeaconService
     // keeps the process alive meanwhile.
     private val chatJobs = mutableMapOf<String, Job>()
@@ -687,10 +697,15 @@ class BleBeaconRepository @Inject constructor(
     override fun replyChat(beaconId: String): Flow<ReplyChat> = combine(
         replyStatus.map { it[beaconId] ?: ChatStatus.Closed },
         replyMessages.map { it[beaconId].orEmpty() },
-    ) { status, messages -> ReplyChat(status, messages) }
-        .distinctUntilChanged()
+        outbox.map { it[beaconId].orEmpty() },
+    ) { status, delivered, pending ->
+        ReplyChat(status, delivered + pending.map { ChatMessage(0, it.text, fromMe = true, pendingId = it.clientId) })
+    }.distinctUntilChanged()
 
-    /** Reconnects while the Beacon is in range; returns once it has been gone for a while. */
+    /**
+     * Reconnects while the Beacon is in range; returns once it has been gone for a while. With
+     * messages still waiting to be delivered it keeps trying for much longer.
+     */
     private suspend fun keepChatOpen(beaconId: String) {
         var outOfRangeSince: Long? = null
         while (true) {
@@ -698,7 +713,8 @@ class BleBeaconRepository @Inject constructor(
             if (device == null) {
                 setReplyStatus(beaconId, ChatStatus.OutOfRange)
                 val since = outOfRangeSince ?: System.currentTimeMillis().also { outOfRangeSince = it }
-                if (System.currentTimeMillis() - since > CHAT_GIVE_UP_AFTER_MS) return
+                val giveUpAfter = if (outbox.value[beaconId].isNullOrEmpty()) CHAT_GIVE_UP_AFTER_MS else CHAT_PENDING_GIVE_UP_AFTER_MS
+                if (System.currentTimeMillis() - since > giveUpAfter) return
             } else {
                 outOfRangeSince = null
                 setReplyStatus(beaconId, ChatStatus.Connecting)
@@ -731,9 +747,12 @@ class BleBeaconRepository @Inject constructor(
             enableNotifications(BeaconProtocol.CHAT_UUID) { wake.trySend(Unit) }
             val link = ChatLink(this, guestId, wake)
             chatLinks[beaconId] = link
+            // Client IDs already written on this link; a new link resends whatever is still pending.
+            val sentOnLink = mutableSetOf<Int>()
             try {
                 onConnected()
                 while (true) {
+                    flushOutbox(beaconId, link, sentOnLink)
                     syncChat(beaconId, link)
                     // Notifications can be dropped, so also poll now and then.
                     withTimeoutOrNull(CHAT_POLL_MS) { wake.receive() }
@@ -742,6 +761,17 @@ class BleBeaconRepository @Inject constructor(
             } finally {
                 chatLinks.remove(beaconId, link)
             }
+        }
+    }
+
+    private suspend fun flushOutbox(beaconId: String, link: ChatLink, sentOnLink: MutableSet<Int>) {
+        for (pending in outbox.value[beaconId].orEmpty()) {
+            if (pending.clientId in sentOnLink) continue
+            link.session.write(
+                BeaconProtocol.CHAT_UUID,
+                BeaconProtocol.encodeChatWrite(link.guestId, lastSeq(beaconId), pending.clientId, pending.text),
+            )
+            sentOnLink += pending.clientId
         }
     }
 
@@ -755,22 +785,19 @@ class BleBeaconRepository @Inject constructor(
         }
     }
 
-    override suspend fun sendReply(beaconId: String, text: String) {
+    override fun sendReply(beaconId: String, text: String) {
         val line = text.trim()
         require(line.isNotEmpty() && line.length <= ChatMessage.MAX_TEXT_LENGTH)
-        val link = chatLinks[beaconId] ?: throw BeaconException("Not connected yet. Stay close to the Beacon.")
-        try {
-            link.session.write(
-                BeaconProtocol.CHAT_UUID,
-                BeaconProtocol.encodeChatWrite(link.guestId, lastSeq(beaconId), line),
-            )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "Reply to $beaconId failed", e)
-            throw BeaconException("Couldn't send. Move closer and try again.")
-        }
-        link.wake.trySend(Unit)
+        val counter = clientIdCounters.getOrPut(beaconId) { AtomicInteger() }
+        val clientId = (counter.getAndIncrement() % BeaconProtocol.MAX_CLIENT_ID) + 1
+        outbox.update { it + (beaconId to it[beaconId].orEmpty() + Pending(clientId, line)) }
+        // Sends right away if connected; otherwise the open chat delivers it when back in range.
+        openChat(beaconId)
+        chatLinks[beaconId]?.wake?.trySend(Unit)
+    }
+
+    override fun deletePending(beaconId: String, pendingId: Int) {
+        outbox.update { all -> all + (beaconId to all[beaconId].orEmpty().filterNot { it.clientId == pendingId }) }
     }
 
     private fun lastSeq(beaconId: String): Int = replyMessages.value[beaconId]?.lastOrNull()?.seq ?: 0
@@ -788,6 +815,11 @@ class BleBeaconRepository @Inject constructor(
                 .sortedBy { it.seq }
             all + (beaconId to merged)
         }
+        // A line coming back with our client ID has reached the owner.
+        val delivered = entries.filter { !it.fromOwner && it.clientId != 0 }.map { it.clientId }.toSet()
+        if (delivered.isNotEmpty()) {
+            outbox.update { all -> all + (beaconId to all[beaconId].orEmpty().filterNot { it.clientId in delivered }) }
+        }
     }
 
     private companion object {
@@ -798,6 +830,7 @@ class BleBeaconRepository @Inject constructor(
         const val RECONNECT_AFTER_MS = 3_000L
         const val CHAT_POLL_MS = 5_000L
         const val CHAT_GIVE_UP_AFTER_MS = 2 * 60_000L
+        const val CHAT_PENDING_GIVE_UP_AFTER_MS = 30 * 60_000L
         const val MAX_PAGES_PER_SYNC = 10
         val CHAT_CHANGED = byteArrayOf(1)
     }

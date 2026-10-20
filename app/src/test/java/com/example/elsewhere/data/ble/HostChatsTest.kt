@@ -51,6 +51,20 @@ class HostChatsTest {
     }
 
     @Test
+    fun `a resent line is stored once`() {
+        val chats = HostChats()
+        assertTrue(chats.receive("a", "Where?", clientId = 7))
+        // The link dropped before the replier saw it delivered, so it sends again.
+        assertFalse(chats.receive("a", "Where?", clientId = 7))
+        assertTrue(chats.receive("a", "Hello?", clientId = 8))
+        // Client IDs are per replier.
+        assertTrue(chats.receive("b", "Hi", clientId = 7))
+
+        assertEquals(listOf(7, 8), chats.entries("a").map { it.clientId })
+        assertEquals(1, chats.entries("b").size)
+    }
+
+    @Test
     fun `empty and oversized lines are dropped`() {
         val chats = HostChats()
         assertFalse(chats.receive("a", "   "))

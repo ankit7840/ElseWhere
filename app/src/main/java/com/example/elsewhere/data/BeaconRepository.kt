@@ -61,6 +61,12 @@ interface BeaconRepository {
     /** New lines from the other person in any chat, for notifications. */
     val chatEvents: SharedFlow<ChatEvent>
 
-    /** Replier: sends a message. Needs [replyChat] to be collected and connected. */
-    suspend fun sendReply(beaconId: String, text: String)
+    /**
+     * Replier: queues a message in the outbox and opens the chat if needed. It shows as pending
+     * until the owner's phone has it, and is sent automatically whenever the Beacon is in range.
+     */
+    fun sendReply(beaconId: String, text: String)
+
+    /** Replier: removes a message that hasn't been delivered yet. */
+    fun deletePending(beaconId: String, pendingId: Int)
 }

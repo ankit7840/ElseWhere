@@ -59,12 +59,15 @@ class BeaconProtocolTest {
     }
 
     @Test
-    fun `chat write round-trips guest id, cursor and text`() {
+    fun `chat write round-trips guest id, cursor, client id and text`() {
         val guest = byteArrayOf(1, 2, 3, 4, 5, 6, 7, -1)
-        val write = BeaconProtocol.decodeChatWrite(BeaconProtocol.encodeChatWrite(guest, 300, "कहाँ हो?"))!!
+        val write = BeaconProtocol.decodeChatWrite(
+            BeaconProtocol.encodeChatWrite(guest, afterSeq = 300, clientId = BeaconProtocol.MAX_CLIENT_ID, text = "कहाँ हो?"),
+        )!!
 
         assertEquals("01020304050607ff", write.guestId)
         assertEquals(300, write.afterSeq)
+        assertEquals(BeaconProtocol.MAX_CLIENT_ID, write.clientId)
         assertEquals("कहाँ हो?", write.text)
         assertNull(BeaconProtocol.decodeChatWrite(ByteArray(4)))
     }
@@ -73,14 +76,16 @@ class BeaconProtocolTest {
     fun `chat page holds only entries after the cursor, oldest first`() {
         val entries = listOf(
             BeaconProtocol.ChatEntry(2, fromOwner = true, text = "Stall 4"),
-            BeaconProtocol.ChatEntry(1, fromOwner = false, text = "Where?"),
-            BeaconProtocol.ChatEntry(3, fromOwner = false, text = "Thanks"),
+            BeaconProtocol.ChatEntry(1, fromOwner = false, text = "Where?", clientId = 1),
+            BeaconProtocol.ChatEntry(3, fromOwner = false, text = "Thanks", clientId = 2),
         )
         val page = BeaconProtocol.decodeChatPage(BeaconProtocol.encodeChatPage(entries, afterSeq = 1))!!
 
         assertEquals(listOf(2, 3), page.entries.map { it.seq })
         assertTrue(page.entries[0].fromOwner)
         assertEquals("Stall 4", page.entries[0].text)
+        // The client ID comes back so the replier can mark its line delivered.
+        assertEquals(listOf(0, 2), page.entries.map { it.clientId })
         assertFalse(page.more)
     }
 
@@ -101,7 +106,12 @@ class BeaconProtocolTest {
 
     @Test
     fun `longest reply fits one write after a 517 MTU`() {
-        val write = BeaconProtocol.encodeChatWrite(ByteArray(BeaconProtocol.GUEST_ID_BYTES), 0, "क".repeat(ChatMessage.MAX_TEXT_LENGTH))
+        val write = BeaconProtocol.encodeChatWrite(
+            ByteArray(BeaconProtocol.GUEST_ID_BYTES),
+            afterSeq = 0,
+            clientId = 1,
+            text = "क".repeat(ChatMessage.MAX_TEXT_LENGTH),
+        )
         assertTrue(write.size <= BeaconProtocol.PREFERRED_MTU - 3)
     }
 

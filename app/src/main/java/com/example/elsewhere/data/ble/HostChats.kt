@@ -21,13 +21,18 @@ internal class HostChats {
     private var guestCount = 0
     private var activity = 0L
 
-    /** A replier's line. Returns false if it was dropped (blocked, empty or too long). */
+    /**
+     * A replier's line. Returns false if it was dropped (blocked, empty, too long, or a resend of
+     * a [clientId] already stored).
+     */
     @Synchronized
-    fun receive(guestId: String, text: String): Boolean {
+    fun receive(guestId: String, text: String, clientId: Int = 0): Boolean {
         val line = text.trim()
         if (guestId in blocked || line.isEmpty() || line.length > ChatMessage.MAX_TEXT_LENGTH) return false
-        val thread = threads.getOrPut(guestId) { Thread("Guest ${++guestCount}") }
-        thread.add(fromOwner = false, line)
+        val existing = threads[guestId]
+        if (clientId != 0 && existing?.entries?.any { !it.fromOwner && it.clientId == clientId } == true) return false
+        val thread = existing ?: Thread("Guest ${++guestCount}").also { threads[guestId] = it }
+        thread.add(fromOwner = false, line, clientId)
         return true
     }
 
@@ -69,8 +74,8 @@ internal class HostChats {
             )
         }
 
-    private fun Thread.add(fromOwner: Boolean, text: String) {
-        entries += ChatEntry(seq = entries.size + 1, fromOwner = fromOwner, text = text)
+    private fun Thread.add(fromOwner: Boolean, text: String, clientId: Int = 0) {
+        entries += ChatEntry(seq = entries.size + 1, fromOwner = fromOwner, text = text, clientId = clientId)
         lastActivity = ++activity
     }
 }

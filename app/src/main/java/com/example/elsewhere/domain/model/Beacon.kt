@@ -54,7 +54,19 @@ data class LiveBeacon(
 )
 
 /** One line in a private Beacon chat. [fromMe] is relative to the phone showing it. */
-data class ChatMessage(val seq: Int, val text: String, val fromMe: Boolean) {
+data class ChatMessage(
+    /** The owner's number for the line; 0 while it is still pending. */
+    val seq: Int,
+    val text: String,
+    val fromMe: Boolean,
+    /** Set while the line is saved on this phone, waiting to reach the Beacon owner. */
+    val pendingId: Int? = null,
+) {
+    val isPending: Boolean get() = pendingId != null
+
+    /** Unique list key; pending and delivered lines are numbered separately. */
+    val key: String get() = if (pendingId != null) "pending-$pendingId" else "seq-$seq"
+
     companion object {
         // 150 UTF-16 units are at most 450 bytes of UTF-8, so a reply fits one 512-byte value.
         const val MAX_TEXT_LENGTH = 150
