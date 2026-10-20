@@ -2,6 +2,8 @@ package com.example.elsewhere.ui.nearby
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -32,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -55,11 +59,22 @@ fun NearbyScreen(
     modifier: Modifier = Modifier,
     viewModel: NearbyViewModel = hiltViewModel(),
 ) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+
     Column(modifier.fillMaxSize()) {
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp)) {
-            Text("Nearby", style = MaterialTheme.typography.headlineMedium)
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Nearby", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+                ChoiceChips(
+                    options = NearbyView.entries,
+                    selected = state.view,
+                    label = NearbyView::label,
+                    onSelect = viewModel::selectView,
+                    accent = BeaconTeal,
+                )
+            }
             Text(
-                "Beacons from people within Bluetooth range, closest first.",
+                "Beacons from people within Bluetooth range.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MutedText,
             )
@@ -71,15 +86,14 @@ fun NearbyScreen(
                     viewModel.startScanning()
                     onStopOrDispose { viewModel.stopScanning() }
                 }
-                BeaconList(viewModel, onReply)
+                NearbyContent(state, viewModel, onReply)
             }
         }
     }
 }
 
 @Composable
-private fun BeaconList(viewModel: NearbyViewModel, onReply: (beaconId: String) -> Unit) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
+private fun NearbyContent(state: NearbyUiState, viewModel: NearbyViewModel, onReply: (beaconId: String) -> Unit) {
     var reportingId by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
@@ -87,24 +101,57 @@ private fun BeaconList(viewModel: NearbyViewModel, onReply: (beaconId: String) -
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
+            // One line that scrolls sideways, so the radar starts higher up the screen.
             ChoiceChips(
                 options = listOf<BeaconCategory?>(null) + BeaconCategory.entries,
                 selected = state.category,
                 label = { it?.label ?: "All" },
                 onSelect = viewModel::selectCategory,
                 accent = BeaconTeal,
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
             )
         }
-        if (state.beacons.isEmpty()) {
-            item { EmptyState("Listening for Beacons…", "When someone nearby goes live, it shows up here.") }
-        }
-        items(state.beacons, key = { it.id }) { beacon ->
-            BeaconCard(
-                beacon = beacon,
-                onWave = { viewModel.toggleWave(beacon.id) },
-                onReply = { onReply(beacon.id) },
-                onReport = { reportingId = beacon.id },
-            )
+        when (state.view) {
+            NearbyView.Radar -> {
+                item(key = "radar") {
+                    BeaconRadar(
+                        beacons = state.radarBeacons,
+                        slots = state.radarSlots,
+                        chatting = state.chatting,
+                        selectedId = state.selectedId,
+                        onSelect = viewModel::select,
+                        trends = state.trends,
+                    )
+                }
+                item(key = "hint") { RadarHint(state) }
+                state.selected?.let { beacon ->
+                    item(key = "selected-${beacon.id}") {
+                        BeaconCard(
+                            beacon = beacon,
+                            trend = state.trends[beacon.id] ?: SignalTrend.Steady,
+                            onWave = { viewModel.toggleWave(beacon.id) },
+                            onReply = { onReply(beacon.id) },
+                            onReport = { reportingId = beacon.id },
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+                }
+            }
+            NearbyView.List -> {
+                if (state.beacons.isEmpty()) {
+                    item { EmptyState("Listening for Beacons…", "When someone nearby goes live, it shows up here.") }
+                }
+                items(state.beacons, key = { it.id }) { beacon ->
+                    BeaconCard(
+                        beacon = beacon,
+                        trend = state.trends[beacon.id] ?: SignalTrend.Steady,
+                        onWave = { viewModel.toggleWave(beacon.id) },
+                        onReply = { onReply(beacon.id) },
+                        onReport = { reportingId = beacon.id },
+                        modifier = Modifier.animateItem(),
+                    )
+                }
+            }
         }
     }
 
@@ -120,9 +167,47 @@ private fun BeaconList(viewModel: NearbyViewModel, onReply: (beaconId: String) -
 }
 
 @Composable
-private fun BeaconCard(beacon: NearbyBeacon, onWave: () -> Unit, onReply: () -> Unit, onReport: () -> Unit) {
+private fun RadarHint(state: NearbyUiState) {
+    val (title, body) = when {
+        state.beacons.isEmpty() -> "Listening for Beacons…" to "When someone nearby goes live, it appears on the radar."
+        state.selected == null -> "Tap a Beacon to read it" to "↑ means you're getting closer. A green dot means you're chatting."
+        else -> return
+    }
     Column(
-        modifier = Modifier
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(body, style = MaterialTheme.typography.bodyMedium, color = MutedText, textAlign = TextAlign.Center)
+        // Bluetooth gives signal strength only, so say plainly what the radar can't show.
+        Text(
+            "Closer to the center means a stronger signal. Position around the circle isn't direction.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MutedText,
+            textAlign = TextAlign.Center,
+        )
+        if (state.offRadarCount > 0) {
+            Text(
+                "+${state.offRadarCount} more further away. See them in List.",
+                style = MaterialTheme.typography.bodySmall,
+                color = BeaconTeal,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BeaconCard(
+    beacon: NearbyBeacon,
+    trend: SignalTrend,
+    onWave: () -> Unit,
+    onReply: () -> Unit,
+    onReport: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
             .fillMaxWidth()
             .background(Surface, RoundedCornerShape(20.dp))
             .border(1.dp, Line, RoundedCornerShape(20.dp))
@@ -130,8 +215,19 @@ private fun BeaconCard(beacon: NearbyBeacon, onWave: () -> Unit, onReply: () -> 
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(beacon.category.icon, contentDescription = null, tint = BeaconTeal, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
             Text(beacon.category.label, style = MaterialTheme.typography.labelMedium, color = BeaconTeal)
             Text(" · ${beacon.closeness.label}", style = MaterialTheme.typography.labelMedium, color = MutedText)
+            if (trend != SignalTrend.Steady) {
+                Spacer(Modifier.width(8.dp))
+                TrendArrow(trend)
+                Text(
+                    " ${trend.label}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (trend == SignalTrend.Closer) BeaconTeal else MutedText,
+                )
+            }
         }
         Text(beacon.text, style = MaterialTheme.typography.bodyLarge)
         if (BuildConfig.DEBUG && beacon.rssi != null) {
