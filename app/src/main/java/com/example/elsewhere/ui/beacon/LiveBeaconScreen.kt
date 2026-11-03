@@ -3,13 +3,8 @@ package com.example.elsewhere.ui.beacon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextOverflow
-import com.example.elsewhere.domain.model.BeaconChat
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,7 +12,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.Button
@@ -35,17 +34,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.elsewhere.domain.model.BeaconChat
 import com.example.elsewhere.domain.model.LiveBeacon
 import com.example.elsewhere.ui.components.EmptyState
+import com.example.elsewhere.ui.components.clockTime
 import com.example.elsewhere.ui.permissions.RequestNotificationPermission
 import com.example.elsewhere.ui.theme.BeaconTeal
 import com.example.elsewhere.ui.theme.Danger
 import com.example.elsewhere.ui.theme.Ground
 import com.example.elsewhere.ui.theme.Line
 import com.example.elsewhere.ui.theme.MutedText
+import com.example.elsewhere.ui.theme.OnlineGreen
 import com.example.elsewhere.ui.theme.Surface
 import kotlinx.coroutines.delay
 
@@ -151,7 +155,23 @@ private fun Replies(chats: List<BeaconChat>, onOpenChat: (guestId: String) -> Un
                     .padding(16.dp),
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(chat.label, style = MaterialTheme.typography.labelLarge)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        // Green while their phone is connected, grey once they've left range.
+                        Box(
+                            Modifier
+                                .padding(end = 8.dp)
+                                .size(8.dp)
+                                .background(if (chat.inRange) OnlineGreen else MutedText, CircleShape),
+                        )
+                        Text(chat.label, style = MaterialTheme.typography.labelLarge)
+                        chat.outOfRangeSinceMillis?.let { since ->
+                            Text(
+                                " · Out of range · ${clockTime(since)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MutedText,
+                            )
+                        }
+                    }
                     Text(
                         chat.messages.lastOrNull()?.let { if (it.fromMe) "You: ${it.text}" else it.text }.orEmpty(),
                         style = MaterialTheme.typography.bodyMedium,

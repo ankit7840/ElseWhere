@@ -30,6 +30,8 @@ import com.example.elsewhere.domain.model.ChatStatus
 import com.example.elsewhere.domain.model.NearbyBeacon
 import com.example.elsewhere.ui.components.ChatInput
 import com.example.elsewhere.ui.components.ChatMessages
+import com.example.elsewhere.ui.components.OutOfRangeBanner
+import com.example.elsewhere.ui.components.clockTime
 import com.example.elsewhere.ui.permissions.BluetoothGate
 import com.example.elsewhere.ui.permissions.RequestNotificationPermission
 import com.example.elsewhere.ui.theme.BeaconTeal
@@ -52,8 +54,13 @@ fun ReplyChatScreen(
                 title = {
                     Column {
                         Text("Private chat")
+                        val awaySince = state.chat.ownerOutOfRangeSinceMillis
                         Text(
-                            statusLabel(state.chat.status, state.hasPending),
+                            if (awaySince != null) {
+                                "Owner out of range since ${clockTime(awaySince)}"
+                            } else {
+                                statusLabel(state.chat.status, state.hasPending)
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = MutedText,
                         )
@@ -80,13 +87,21 @@ fun ReplyChatScreen(
             )
         },
         bottomBar = {
-            // Sending always works: out of range, the line waits in the outbox.
-            ChatInput(
-                value = state.draft,
-                onValueChange = viewModel::updateDraft,
-                canSend = true,
-                onSend = viewModel::send,
-            )
+            Column {
+                if (state.chat.ownerOutOfRangeSinceMillis != null) {
+                    OutOfRangeBanner(
+                        "The Beacon owner has gone out of range, or their Beacon ended. " +
+                            "Messages you send wait and go out if they come back.",
+                    )
+                }
+                // Sending always works: out of range, the line waits in the outbox.
+                ChatInput(
+                    value = state.draft,
+                    onValueChange = viewModel::updateDraft,
+                    canSend = true,
+                    onSend = viewModel::send,
+                )
+            }
         },
     ) { padding ->
         RequestNotificationPermission()

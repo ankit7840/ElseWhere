@@ -118,6 +118,9 @@ class BleBeaconRepository @Inject constructor(
     // Replies longer than one packet arrive as prepared writes, applied on execute.
     private val preparedWrites = ConcurrentHashMap<String, Pair<UUID, ByteArrayOutputStream>>()
 
+    // Which repliers still have a chat connection up, keyed by guest ID.
+    private val guestPresence = PresenceTracker(OUT_OF_RANGE_GRACE_MS)
+
     override suspend fun goLive(draft: BeaconDraft): LiveBeacon {
         require(draft.canGoLive) { "Beacon needs a message and a valid duration" }
         stop()
@@ -174,6 +177,7 @@ class BleBeaconRepository @Inject constructor(
         chatSubscribers.clear()
         chatPageSnapshots.clear()
         preparedWrites.clear()
+        guestPresence.clear()
         liveAdvertId = null
         _liveBeacon.value = null
     }
@@ -192,7 +196,34 @@ class BleBeaconRepository @Inject constructor(
 
     override fun blockGuest(guestId: String) {
         hostChats.block(guestId)
+        guestPresence.forget(guestId)
         publishState()
+    }
+
+    /** A replier's chat connection came up, possibly after they'd been reported out of range. */
+    private fun onGuestConnected(guestId: String) {
+        if (guestPresence.connected(guestId, System.currentTimeMillis()) == PresenceTracker.Change.CameBack) {
+            publishState()
+            emitGuestRange(guestId, inRange = true)
+        }
+    }
+
+    /** A replier's chat connection dropped; report them out of range if it stays down. */
+    private fun onGuestDisconnected(guestId: String) {
+        guestPresence.disconnected(guestId, System.currentTimeMillis())
+        scope.launch {
+            delay(OUT_OF_RANGE_GRACE_MS)
+            if (guestPresence.expire(guestId, System.currentTimeMillis()) == PresenceTracker.Change.WentAway) {
+                publishState()
+                emitGuestRange(guestId, inRange = false)
+            }
+        }
+    }
+
+    private fun emitGuestRange(guestId: String, inRange: Boolean) {
+        // Only people the owner is actually chatting with are worth a notification.
+        val chat = hostChats.snapshot().find { it.guestId == guestId } ?: return
+        _chatEvents.tryEmit(ChatEvent.GuestRange(guestId, chat.label, inRange))
     }
 
     private suspend fun openGattServer(message: Pair<ByteArray, ByteArray>) {
@@ -205,7 +236,7 @@ class BleBeaconRepository @Inject constructor(
 
             override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
                 if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                    chatBindings.remove(device.address)
+                    chatBindings.remove(device.address)?.let { onGuestDisconnected(it.guestId) }
                     chatSubscribers.remove(device.address)
                     chatPageSnapshots.remove(device.address)
                     preparedWrites.remove(device.address)
@@ -357,7 +388,12 @@ class BleBeaconRepository @Inject constructor(
             }
             BeaconProtocol.CHAT_UUID -> {
                 val write = value?.let(BeaconProtocol::decodeChatWrite) ?: return
-                chatBindings[device.address] = ChatBinding(device, write.guestId, write.afterSeq)
+                val previous = chatBindings.put(device.address, ChatBinding(device, write.guestId, write.afterSeq))
+                // Every sync rebinds, so only a new connection (or a new guest on it) counts.
+                if (previous?.guestId != write.guestId) {
+                    previous?.let { onGuestDisconnected(it.guestId) }
+                    onGuestConnected(write.guestId)
+                }
                 if (write.text.isNotEmpty() && hostChats.receive(write.guestId, write.text, write.clientId)) {
                     publishState()
                     notifyGuest(write.guestId)
@@ -434,7 +470,8 @@ class BleBeaconRepository @Inject constructor(
     }
 
     private fun publishState() {
-        _liveBeacon.update { it?.copy(views = viewers.size, waves = wavers.size, chats = hostChats.snapshot()) }
+        val chats = hostChats.snapshot().map { it.copy(outOfRangeSinceMillis = guestPresence.awaySince(it.guestId)) }
+        _liveBeacon.update { it?.copy(views = viewers.size, waves = wavers.size, chats = chats) }
     }
 
     // ---- Receiving ----
@@ -664,6 +701,10 @@ class BleBeaconRepository @Inject constructor(
     private val _chatEvents = MutableSharedFlow<ChatEvent>(extraBufferCapacity = 16)
     override val chatEvents: SharedFlow<ChatEvent> = _chatEvents.asSharedFlow()
 
+    // Whether the link to each Beacon owner is up, keyed by Beacon ID; the map mirrors it for the UI.
+    private val ownerPresence = PresenceTracker(OUT_OF_RANGE_GRACE_MS)
+    private val ownerAwaySince = MutableStateFlow<Map<String, Long>>(emptyMap())
+
     override fun openChat(beaconId: String) {
         synchronized(chatJobs) {
             if (chatJobs[beaconId]?.isActive == true) return
@@ -683,6 +724,9 @@ class BleBeaconRepository @Inject constructor(
                             chatJobs.remove(beaconId)
                             _openChats.update { it - beaconId }
                             setReplyStatus(beaconId, ChatStatus.Closed)
+                            // A closed chat no longer tracks the owner, so no "out of range" later.
+                            ownerPresence.forget(beaconId)
+                            ownerAwaySince.update { it - beaconId }
                         }
                     }
                 }
@@ -698,9 +742,38 @@ class BleBeaconRepository @Inject constructor(
         replyStatus.map { it[beaconId] ?: ChatStatus.Closed },
         replyMessages.map { it[beaconId].orEmpty() },
         outbox.map { it[beaconId].orEmpty() },
-    ) { status, delivered, pending ->
-        ReplyChat(status, delivered + pending.map { ChatMessage(0, it.text, fromMe = true, pendingId = it.clientId) })
+        ownerAwaySince.map { it[beaconId] },
+    ) { status, delivered, pending, awaySince ->
+        ReplyChat(
+            status = status,
+            messages = delivered + pending.map { ChatMessage(0, it.text, fromMe = true, pendingId = it.clientId) },
+            ownerOutOfRangeSinceMillis = awaySince,
+        )
     }.distinctUntilChanged()
+
+    private fun onOwnerConnected(beaconId: String) {
+        if (ownerPresence.connected(beaconId, System.currentTimeMillis()) == PresenceTracker.Change.CameBack) {
+            ownerAwaySince.update { it - beaconId }
+            emitOwnerRange(beaconId, inRange = true)
+        }
+    }
+
+    private fun onOwnerDisconnected(beaconId: String) {
+        ownerPresence.disconnected(beaconId, System.currentTimeMillis())
+        scope.launch {
+            delay(OUT_OF_RANGE_GRACE_MS)
+            if (ownerPresence.expire(beaconId, System.currentTimeMillis()) == PresenceTracker.Change.WentAway) {
+                ownerPresence.awaySince(beaconId)?.let { since -> ownerAwaySince.update { it + (beaconId to since) } }
+                emitOwnerRange(beaconId, inRange = false)
+            }
+        }
+    }
+
+    private fun emitOwnerRange(beaconId: String, inRange: Boolean) {
+        // Only worth a notification once there's a conversation, not for a chat just peeked at.
+        val talking = !replyMessages.value[beaconId].isNullOrEmpty() || !outbox.value[beaconId].isNullOrEmpty()
+        if (talking) _chatEvents.tryEmit(ChatEvent.OwnerRange(beaconId, inRange))
+    }
 
     /**
      * Reconnects while the Beacon is in range; returns once it has been gone for a while. With
@@ -749,6 +822,7 @@ class BleBeaconRepository @Inject constructor(
             chatLinks[beaconId] = link
             // Client IDs already written on this link; a new link resends whatever is still pending.
             val sentOnLink = mutableSetOf<Int>()
+            onOwnerConnected(beaconId)
             try {
                 onConnected()
                 while (true) {
@@ -760,6 +834,7 @@ class BleBeaconRepository @Inject constructor(
                 }
             } finally {
                 chatLinks.remove(beaconId, link)
+                onOwnerDisconnected(beaconId)
             }
         }
     }
@@ -831,6 +906,9 @@ class BleBeaconRepository @Inject constructor(
         const val CHAT_POLL_MS = 5_000L
         const val CHAT_GIVE_UP_AFTER_MS = 2 * 60_000L
         const val CHAT_PENDING_GIVE_UP_AFTER_MS = 30 * 60_000L
+
+        // How long a chat link must stay down before the other person counts as out of range.
+        const val OUT_OF_RANGE_GRACE_MS = 20_000L
         const val MAX_PAGES_PER_SYNC = 10
         val CHAT_CHANGED = byteArrayOf(1)
     }

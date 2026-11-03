@@ -36,6 +36,8 @@ class ChatScreenTracker @Inject constructor() {
         fun keyOf(event: ChatEvent): String = when (event) {
             is ChatEvent.FromGuest -> ownerKey(event.guestId)
             is ChatEvent.FromOwner -> replyKey(event.beaconId)
+            is ChatEvent.GuestRange -> ownerKey(event.guestId)
+            is ChatEvent.OwnerRange -> replyKey(event.beaconId)
         }
 
         fun guestIdOf(key: String): String? = key.removePrefix(OWNER_PREFIX).takeIf { key.startsWith(OWNER_PREFIX) }

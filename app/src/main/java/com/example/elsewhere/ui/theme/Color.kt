@@ -16,3 +16,6 @@ val EchoAmber = Color(0xFFF4B860)
 val BeaconTeal = Color(0xFF6FD6C8)
 
 val Danger = Color(0xFFEF8A80)
+
+/** Connected / within range: the dot on chatting radar nodes and on nearby repliers. */
+val OnlineGreen = Color(0xFF3DDC97)

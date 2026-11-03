@@ -80,7 +80,11 @@ data class BeaconChat(
     val label: String,
     val messages: List<ChatMessage>,
     val unread: Int,
-)
+    /** When the replier's connection dropped for good; null while they're within range. */
+    val outOfRangeSinceMillis: Long? = null,
+) {
+    val inRange: Boolean get() = outOfRangeSinceMillis == null
+}
 
 enum class ChatStatus {
     Connecting,
@@ -91,21 +95,28 @@ enum class ChatStatus {
     Closed,
 }
 
-/** A new line from the other person in a chat, used for notifications. */
+/** Something the other person in a chat did, used for notifications. */
 sealed interface ChatEvent {
-    val text: String
 
     /** For the owner: a replier wrote on the live Beacon. */
-    data class FromGuest(val guestId: String, val label: String, override val text: String) : ChatEvent
+    data class FromGuest(val guestId: String, val label: String, val text: String) : ChatEvent
 
     /** For a replier: the owner of a nearby Beacon answered. */
-    data class FromOwner(val beaconId: String, override val text: String) : ChatEvent
+    data class FromOwner(val beaconId: String, val text: String) : ChatEvent
+
+    /** For the owner: a replier went out of range (or closed the chat), or came back. */
+    data class GuestRange(val guestId: String, val label: String, val inRange: Boolean) : ChatEvent
+
+    /** For a replier: the Beacon owner went out of range (or the Beacon ended), or came back. */
+    data class OwnerRange(val beaconId: String, val inRange: Boolean) : ChatEvent
 }
 
 /** A replier's side of their private chat with a nearby Beacon's owner. */
 data class ReplyChat(
     val status: ChatStatus = ChatStatus.Connecting,
     val messages: List<ChatMessage> = emptyList(),
+    /** When the link to the owner dropped for good; null while connected or never connected. */
+    val ownerOutOfRangeSinceMillis: Long? = null,
 )
 
 /** A Beacon another phone is broadcasting within range (BCN-2). */

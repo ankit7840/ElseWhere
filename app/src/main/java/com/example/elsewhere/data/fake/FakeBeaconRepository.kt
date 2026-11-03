@@ -160,25 +160,38 @@ class FakeBeaconRepository @Inject constructor(
         }
     }
 
+    // Simulated guests who walked out of range, with when they left.
+    private val awayGuests = mutableMapOf<String, Long>()
+
+    private fun chatsWithPresence() =
+        hostChats.snapshot().map { it.copy(outOfRangeSinceMillis = awayGuests[it.guestId]) }
+
     private fun publishChats() {
-        _liveBeacon.update { it?.copy(chats = hostChats.snapshot()) }
+        _liveBeacon.update { it?.copy(chats = chatsWithPresence()) }
     }
 
     private suspend fun simulateAudience(endsAtMillis: Long) {
+        awayGuests.clear()
         while (scope.isActive && System.currentTimeMillis() < endsAtMillis) {
             delay(Random.nextLong(2_000, 5_000))
             val guestId = "guest${Random.nextInt(3)}"
             val line = guestLines.random()
-            if (Random.nextInt(4) == 0 && hostChats.receive(guestId, line)) {
+            if (guestId !in awayGuests && Random.nextInt(4) == 0 && hostChats.receive(guestId, line)) {
                 hostChats.snapshot().find { it.guestId == guestId }?.let {
                     _chatEvents.tryEmit(ChatEvent.FromGuest(guestId, it.label, line))
                 }
+            }
+            // Now and then a guest walks out of range, or comes back.
+            hostChats.snapshot().takeIf { Random.nextInt(6) == 0 }?.randomOrNull()?.let { chat ->
+                val cameBack = awayGuests.remove(chat.guestId) != null
+                if (!cameBack) awayGuests[chat.guestId] = System.currentTimeMillis()
+                _chatEvents.tryEmit(ChatEvent.GuestRange(chat.guestId, chat.label, inRange = cameBack))
             }
             _liveBeacon.update { live ->
                 live?.copy(
                     views = live.views + 1,
                     waves = live.waves + if (Random.nextInt(3) == 0) 1 else 0,
-                    chats = hostChats.snapshot(),
+                    chats = chatsWithPresence(),
                 )
             }
         }

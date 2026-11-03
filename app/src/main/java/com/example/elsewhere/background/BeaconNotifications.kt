@@ -55,6 +55,10 @@ class BeaconNotifications @Inject constructor(
                 NotificationChannelCompat.Builder(CHANNEL_MESSAGES, NotificationManagerCompat.IMPORTANCE_HIGH)
                     .setName("Beacon chat messages")
                     .build(),
+                NotificationChannelCompat.Builder(CHANNEL_RANGE, NotificationManagerCompat.IMPORTANCE_DEFAULT)
+                    .setName("Range alerts")
+                    .setDescription("When someone you're chatting with goes out of Bluetooth range, or comes back.")
+                    .build(),
             ),
         )
     }
@@ -100,15 +104,39 @@ class BeaconNotifications @Inject constructor(
     fun showMessage(event: ChatEvent) {
         if (!canNotify()) return
         val key = ChatScreenTracker.keyOf(event)
-        val title = when (event) {
-            is ChatEvent.FromGuest -> "${event.label} replied to your Beacon"
-            is ChatEvent.FromOwner -> "The Beacon owner replied"
+        when (event) {
+            is ChatEvent.FromGuest -> notifyMessage(key, "${event.label} replied to your Beacon", event.text)
+            is ChatEvent.FromOwner -> notifyMessage(key, "The Beacon owner replied", event.text)
+            // A dropped link can't tell walking away from closing the chat or ending the Beacon,
+            // so the wording says so.
+            is ChatEvent.GuestRange -> if (event.inRange) {
+                notifyRange(key, "${event.label} is back in range", "You can chat again.")
+            } else {
+                notifyRange(
+                    key,
+                    "${event.label} went out of range",
+                    "Or they closed the chat. They'll get your replies if they come back while your Beacon is live.",
+                )
+            }
+            is ChatEvent.OwnerRange -> if (event.inRange) {
+                notifyRange(key, "The Beacon owner is back in range", "Your messages can reach them again.")
+            } else {
+                notifyRange(
+                    key,
+                    "The Beacon owner went out of range",
+                    "Or their Beacon ended. Messages you send wait and go out if they come back.",
+                )
+            }
         }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun notifyMessage(key: String, title: String, text: String) {
         val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
             .setSmallIcon(R.drawable.ic_stat_beacon)
             .setContentTitle(title)
-            .setContentText(event.text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(event.text))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
@@ -117,8 +145,26 @@ class BeaconNotifications @Inject constructor(
         manager.notify(key, MESSAGE_ID, notification)
     }
 
-    /** Clears a chat's message notification once the chat is on screen. */
-    fun cancelMessages(key: String) = manager.cancel(key, MESSAGE_ID)
+    // One range notification per chat: "back in range" replaces "went out of range".
+    @SuppressLint("MissingPermission")
+    private fun notifyRange(key: String, title: String, text: String) {
+        val notification = NotificationCompat.Builder(context, CHANNEL_RANGE)
+            .setSmallIcon(R.drawable.ic_stat_beacon)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setAutoCancel(true)
+            .setContentIntent(openApp(key))
+            .build()
+        manager.notify(key, RANGE_ID, notification)
+    }
+
+    /** Clears a chat's message and range notifications once the chat is on screen. */
+    fun cancelMessages(key: String) {
+        manager.cancel(key, MESSAGE_ID)
+        manager.cancel(key, RANGE_ID)
+    }
 
     private fun canNotify(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
@@ -146,8 +192,10 @@ class BeaconNotifications @Inject constructor(
     companion object {
         const val ONGOING_ID = 1
         private const val MESSAGE_ID = 2
+        private const val RANGE_ID = 3
         private const val CHANNEL_ONGOING = "beacon_ongoing"
         private const val CHANNEL_MESSAGES = "beacon_messages"
+        private const val CHANNEL_RANGE = "beacon_range"
 
         /** Intent extra naming the screen a notification opens; see [ChatScreenTracker] keys. */
         const val EXTRA_OPEN = "com.example.elsewhere.OPEN"

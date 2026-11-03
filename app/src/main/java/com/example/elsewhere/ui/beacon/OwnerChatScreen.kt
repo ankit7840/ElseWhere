@@ -1,5 +1,6 @@
 package com.example.elsewhere.ui.beacon
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -29,6 +30,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.elsewhere.ui.components.ChatInput
 import com.example.elsewhere.ui.components.ChatMessages
 import com.example.elsewhere.ui.components.EmptyState
+import com.example.elsewhere.ui.components.OutOfRangeBanner
+import com.example.elsewhere.ui.components.clockTime
 import com.example.elsewhere.ui.theme.Ground
 import com.example.elsewhere.ui.theme.MutedText
 
@@ -54,7 +57,19 @@ fun OwnerChatScreen(
         containerColor = Ground,
         topBar = {
             TopAppBar(
-                title = { Text(chat?.label ?: "Chat") },
+                title = {
+                    Column {
+                        Text(chat?.label ?: "Chat")
+                        if (chat != null) {
+                            val since = chat.outOfRangeSinceMillis
+                            Text(
+                                if (since == null) "Nearby" else "Out of range since ${clockTime(since)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MutedText,
+                            )
+                        }
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
@@ -72,13 +87,21 @@ fun OwnerChatScreen(
         },
         bottomBar = {
             if (chat != null) {
-                ChatInput(
-                    value = state.draft,
-                    onValueChange = viewModel::updateDraft,
-                    canSend = state.canSend,
-                    onSend = viewModel::send,
-                    error = state.error,
-                )
+                Column {
+                    if (!chat.inRange) {
+                        OutOfRangeBanner(
+                            "${chat.label} has gone out of range, or closed the chat. " +
+                                "Your replies wait here and reach them if they come back.",
+                        )
+                    }
+                    ChatInput(
+                        value = state.draft,
+                        onValueChange = viewModel::updateDraft,
+                        canSend = state.canSend,
+                        onSend = viewModel::send,
+                        error = state.error,
+                    )
+                }
             }
         },
     ) { padding ->

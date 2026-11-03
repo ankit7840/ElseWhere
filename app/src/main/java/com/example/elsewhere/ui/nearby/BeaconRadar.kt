@@ -74,6 +74,7 @@ import com.example.elsewhere.ui.theme.BeaconTeal
 import com.example.elsewhere.ui.theme.Ground
 import com.example.elsewhere.ui.theme.Line
 import com.example.elsewhere.ui.theme.MutedText
+import com.example.elsewhere.ui.theme.OnlineGreen
 import com.example.elsewhere.ui.theme.Surface
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -82,7 +83,6 @@ import kotlin.math.sin
 private val NodeSize = 52.dp
 private val CalloutWidth = 124.dp
 private val CalloutGap = 6.dp
-private val ChattingGreen = Color(0xFF3DDC97)
 private const val SWEEP_MS = 4_000
 private const val PULSE_MS = 2_600
 
@@ -286,7 +286,7 @@ private fun RadarBeacon(
                 Modifier
                     .align(Alignment.BottomEnd)
                     .size(14.dp)
-                    .background(ChattingGreen, CircleShape)
+                    .background(OnlineGreen, CircleShape)
                     .border(2.dp, Ground, CircleShape),
             )
         }

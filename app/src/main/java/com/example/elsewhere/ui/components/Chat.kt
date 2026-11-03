@@ -1,5 +1,6 @@
 package com.example.elsewhere.ui.components
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +17,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.BluetoothDisabled
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -24,9 +26,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.elsewhere.domain.model.ChatMessage
 import com.example.elsewhere.ui.theme.BeaconTeal
@@ -34,6 +38,7 @@ import com.example.elsewhere.ui.theme.Ground
 import com.example.elsewhere.ui.theme.Line
 import com.example.elsewhere.ui.theme.MutedText
 import com.example.elsewhere.ui.theme.Surface
+import java.util.Date
 
 /**
  * A private Beacon chat: messages oldest first, with [header] above them. With
@@ -106,6 +111,35 @@ private fun ChatBubble(message: ChatMessage, showDelivery: Boolean, onDelete: ()
             }
         }
     }
+}
+
+/** Shown above the input while the other person is out of Bluetooth range. */
+@Composable
+fun OutOfRangeBanner(text: String, modifier: Modifier = Modifier) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .background(Surface, RoundedCornerShape(12.dp))
+            .border(1.dp, Line, RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Icon(Icons.Outlined.BluetoothDisabled, contentDescription = null, tint = MutedText)
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MutedText,
+            modifier = Modifier.padding(start = 8.dp),
+        )
+    }
+}
+
+/** A short wall-clock time like "5:40 PM", in the phone's 12/24-hour setting. */
+@Composable
+fun clockTime(millis: Long): String {
+    val context = LocalContext.current
+    return remember(millis) { DateFormat.getTimeFormat(context).format(Date(millis)) }
 }
 
 @Composable
