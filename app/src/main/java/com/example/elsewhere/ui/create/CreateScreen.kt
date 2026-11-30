@@ -47,6 +47,7 @@ import com.example.elsewhere.domain.model.EchoDraft
 import com.example.elsewhere.domain.model.EchoRadius
 import com.example.elsewhere.ui.components.ChoiceChips
 import com.example.elsewhere.ui.components.EchoPhoto
+import com.example.elsewhere.ui.components.MissionHeader
 import com.example.elsewhere.ui.permissions.BluetoothGate
 import com.example.elsewhere.ui.theme.BeaconTeal
 import com.example.elsewhere.ui.theme.EchoAmber
@@ -72,7 +73,11 @@ fun CreateScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Create", style = MaterialTheme.typography.headlineMedium)
+        MissionHeader(
+            title = "Create",
+            subtitle = "CHOOSE YOUR TASK",
+            accent = if (state.mode == CreateMode.Echo) EchoAmber else BeaconTeal,
+        )
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             CreateMode.entries.forEachIndexed { index, mode ->
                 val accent = if (mode == CreateMode.Echo) EchoAmber else BeaconTeal

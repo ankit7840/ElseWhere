@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,6 +46,7 @@ import com.example.elsewhere.domain.model.BeaconCategory
 import com.example.elsewhere.domain.model.NearbyBeacon
 import com.example.elsewhere.ui.components.ChoiceChips
 import com.example.elsewhere.ui.components.EmptyState
+import com.example.elsewhere.ui.components.MissionHeader
 import com.example.elsewhere.ui.components.ReportDialog
 import com.example.elsewhere.ui.permissions.BluetoothGate
 import com.example.elsewhere.ui.theme.BeaconTeal
@@ -62,22 +64,29 @@ fun NearbyScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     Column(modifier.fillMaxSize()) {
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)) {
+            MissionHeader(
+                title = "Nearby",
+                subtitle = "SCAN SIGNALS · FIND CREWMATES",
+                accent = BeaconTeal,
+                trailing = {
+                    ChoiceChips(
+                        options = NearbyView.entries,
+                        selected = state.view,
+                        label = NearbyView::label,
+                        onSelect = viewModel::selectView,
+                        accent = BeaconTeal,
+                    )
+                },
+            )
+            Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Nearby", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
-                ChoiceChips(
-                    options = NearbyView.entries,
-                    selected = state.view,
-                    label = NearbyView::label,
-                    onSelect = viewModel::selectView,
-                    accent = BeaconTeal,
+                Text(
+                    "Beacons from people within Bluetooth range.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MutedText,
                 )
             }
-            Text(
-                "Beacons from people within Bluetooth range.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MutedText,
-            )
         }
         Column(Modifier.padding(horizontal = 16.dp)) {
             BluetoothGate(explanation = "Elsewhere uses Bluetooth to find Beacons from people right around you.") {

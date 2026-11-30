@@ -26,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.elsewhere.ui.components.DeleteEchoDialog
 import com.example.elsewhere.ui.components.EchoCard
 import com.example.elsewhere.ui.components.EmptyState
+import com.example.elsewhere.ui.components.MissionHeader
 import com.example.elsewhere.ui.theme.EchoAmber
 import com.example.elsewhere.ui.theme.Ground
 import com.example.elsewhere.ui.theme.MutedText
@@ -45,8 +46,11 @@ fun FootprintScreen(
 
     Column(modifier.fillMaxSize()) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
-            Text("Footprint", style = MaterialTheme.typography.headlineMedium)
-            Text("Only you can see this.", style = MaterialTheme.typography.bodyMedium, color = MutedText)
+            MissionHeader(
+                title = "Footprint",
+                subtitle = "PERSONAL SIGNAL LOG",
+                accent = EchoAmber,
+            )
         }
         SecondaryTabRow(
             selectedTabIndex = selectedTab,
