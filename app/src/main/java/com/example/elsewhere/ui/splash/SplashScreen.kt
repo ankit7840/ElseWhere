@@ -7,6 +7,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +27,8 @@ import com.example.elsewhere.ui.theme.BeaconTeal
 import com.example.elsewhere.ui.theme.Ground
 import com.example.elsewhere.ui.theme.Line
 import com.example.elsewhere.ui.theme.MutedText
+import com.example.elsewhere.ui.components.CrewAgent
+import com.example.elsewhere.ui.components.Starfield
 import kotlinx.coroutines.delay
 
 @Composable
@@ -55,10 +58,19 @@ fun SplashScreen(onFinished: () -> Unit) {
     }
 
     Column(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Ground),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
+        androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize()) {
+            Starfield(modifier = Modifier.fillMaxSize())
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
         Canvas(modifier = Modifier.size(180.dp)) {
             val center = Offset(size.width / 2f, size.height / 2f)
             val radius = size.minDimension / 2f
@@ -108,14 +120,18 @@ fun SplashScreen(onFinished: () -> Unit) {
                 center = center,
             )
         }
+            CrewAgent(accent = BeaconTeal, modifier = Modifier.size(72.dp))
         Text(
-            text = "ElseWhere",
+                text = "ELSEWHERE SECTOR",
             style = MaterialTheme.typography.headlineMedium,
+                color = BeaconTeal,
         )
         Text(
-            text = "Finding people nearby",
+                text = "Scanning local signals",
             style = MaterialTheme.typography.bodyMedium,
             color = MutedText,
         )
+                }
+            }
     }
 }
