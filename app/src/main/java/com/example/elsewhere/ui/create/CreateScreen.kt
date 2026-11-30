@@ -49,6 +49,8 @@ import com.example.elsewhere.ui.components.ChoiceChips
 import com.example.elsewhere.ui.components.EchoPhoto
 import com.example.elsewhere.ui.components.MissionHeader
 import com.example.elsewhere.ui.permissions.BluetoothGate
+import com.example.elsewhere.ui.permissions.LanGate
+import com.example.elsewhere.BuildConfig
 import com.example.elsewhere.ui.theme.BeaconTeal
 import com.example.elsewhere.ui.theme.EchoAmber
 import com.example.elsewhere.ui.theme.Ground
@@ -103,22 +105,38 @@ fun CreateScreen(
                 onChange = viewModel::updateEcho,
                 onPost = { viewModel.postEcho(onEchoPosted) },
             )
-            CreateMode.Beacon -> BluetoothGate(
-                explanation = "Elsewhere uses Bluetooth to send your Beacon to phones right around you.",
-            ) {
-                if (state.isBeaconLive) {
-                    AlreadyLive(onOpenLiveBeacon)
-                } else {
-                    BeaconForm(
-                        draft = state.beaconDraft,
-                        isSubmitting = state.isSubmitting,
-                        error = state.beaconError,
-                        onChange = viewModel::updateBeacon,
-                        onGoLive = { viewModel.goLive(onBeaconLive) },
-                    )
+            CreateMode.Beacon -> if (BuildConfig.LAN_BEACONS) {
+                LanGate(explanation = "Elsewhere uses this Wi-Fi network to send your Beacon to nearby phones.") {
+                    BeaconCreateContent(state, viewModel, onOpenLiveBeacon, onBeaconLive)
+                }
+            } else {
+                BluetoothGate(
+                    explanation = "Elsewhere uses Bluetooth to send your Beacon to phones right around you.",
+                ) {
+                    BeaconCreateContent(state, viewModel, onOpenLiveBeacon, onBeaconLive)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun BeaconCreateContent(
+    state: CreateUiState,
+    viewModel: CreateViewModel,
+    onOpenLiveBeacon: () -> Unit,
+    onBeaconLive: () -> Unit,
+) {
+    if (state.isBeaconLive) {
+        AlreadyLive(onOpenLiveBeacon)
+    } else {
+        BeaconForm(
+            draft = state.beaconDraft,
+            isSubmitting = state.isSubmitting,
+            error = state.beaconError,
+            onChange = viewModel::updateBeacon,
+            onGoLive = { viewModel.goLive(onBeaconLive) },
+        )
     }
 }
 

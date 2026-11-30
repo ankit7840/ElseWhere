@@ -128,7 +128,7 @@ fun BluetoothGate(
 }
 
 @Composable
-private fun GateCard(
+internal fun GateCard(
     title: String,
     body: String,
     action: String? = null,

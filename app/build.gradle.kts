@@ -24,6 +24,8 @@ android {
 
         // true = simulated Beacons (emulators have no Bluetooth); false = real Bluetooth.
         buildConfigField("boolean", "FAKE_BEACONS", "false")
+        // true = same-Wi-Fi-LAN Beacons instead of Bluetooth.
+        buildConfigField("boolean", "LAN_BEACONS", "false")
     }
 
     buildTypes {

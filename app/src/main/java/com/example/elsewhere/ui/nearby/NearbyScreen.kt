@@ -49,6 +49,7 @@ import com.example.elsewhere.ui.components.EmptyState
 import com.example.elsewhere.ui.components.MissionHeader
 import com.example.elsewhere.ui.components.ReportDialog
 import com.example.elsewhere.ui.permissions.BluetoothGate
+import com.example.elsewhere.ui.permissions.LanGate
 import com.example.elsewhere.ui.theme.BeaconTeal
 import com.example.elsewhere.ui.theme.Ground
 import com.example.elsewhere.ui.theme.Line
@@ -82,23 +83,38 @@ fun NearbyScreen(
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Beacons from people within Bluetooth range.",
+                    if (BuildConfig.LAN_BEACONS) "Beacons from people on this Wi-Fi network."
+                    else "Beacons from people within Bluetooth range.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MutedText,
                 )
             }
         }
         Column(Modifier.padding(horizontal = 16.dp)) {
-            BluetoothGate(explanation = "Elsewhere uses Bluetooth to find Beacons from people right around you.") {
-                // Scan only while this screen is visible, to save battery.
-                LifecycleStartEffect(viewModel) {
-                    viewModel.startScanning()
-                    onStopOrDispose { viewModel.stopScanning() }
+            if (BuildConfig.LAN_BEACONS) {
+                LanGate(explanation = "Elsewhere uses Wi-Fi to find Beacons from people on this network.") {
+                    NearbyLanContent(viewModel, state, onReply)
                 }
-                NearbyContent(state, viewModel, onReply)
+            } else {
+                BluetoothGate(explanation = "Elsewhere uses Bluetooth to find Beacons from people right around you.") {
+                    NearbyLanContent(viewModel, state, onReply)
+                }
             }
         }
     }
+}
+
+@Composable
+private fun NearbyLanContent(
+    viewModel: NearbyViewModel,
+    state: NearbyUiState,
+    onReply: (String) -> Unit,
+) {
+    LifecycleStartEffect(viewModel) {
+        viewModel.startScanning()
+        onStopOrDispose { viewModel.stopScanning() }
+    }
+    NearbyContent(state, viewModel, onReply)
 }
 
 @Composable
