@@ -49,6 +49,7 @@ import com.example.elsewhere.ui.theme.Line
 import com.example.elsewhere.ui.theme.MutedText
 import com.example.elsewhere.ui.theme.Surface
 import com.example.elsewhere.ui.theme.WarmText
+import com.example.elsewhere.ui.components.Starfield
 
 @Composable
 fun MapScreen(
@@ -60,6 +61,7 @@ fun MapScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     Box(modifier.fillMaxSize()) {
+        Starfield(modifier = Modifier.fillMaxSize())
         // Placeholder map until Google Maps is added; it keeps the pins' relative positions.
         SketchMap(
             spots = state.spots,

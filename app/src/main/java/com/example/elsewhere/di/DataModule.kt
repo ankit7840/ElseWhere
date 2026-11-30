@@ -6,6 +6,7 @@ import com.example.elsewhere.data.EchoRepository
 import com.example.elsewhere.data.ble.BleBeaconRepository
 import com.example.elsewhere.data.fake.FakeBeaconRepository
 import com.example.elsewhere.data.fake.FakeEchoRepository
+import com.example.elsewhere.data.lan.LanBeaconRepository
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -42,6 +43,11 @@ abstract class DataModule {
         fun provideBeaconRepository(
             ble: Provider<BleBeaconRepository>,
             fake: Provider<FakeBeaconRepository>,
-        ): BeaconRepository = if (BuildConfig.FAKE_BEACONS) fake.get() else ble.get()
+            lan: Provider<LanBeaconRepository>,
+        ): BeaconRepository = when {
+            BuildConfig.FAKE_BEACONS -> fake.get()
+            BuildConfig.LAN_BEACONS -> lan.get()
+            else -> ble.get()
+        }
     }
 }

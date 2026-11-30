@@ -2,6 +2,7 @@ package com.example.elsewhere.ui.navigation
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.Bookmarks
@@ -35,11 +36,14 @@ import com.example.elsewhere.ui.footprint.FootprintScreen
 import com.example.elsewhere.ui.map.MapScreen
 import com.example.elsewhere.ui.nearby.NearbyScreen
 import com.example.elsewhere.ui.nearby.ReplyChatScreen
+import com.example.elsewhere.ui.splash.SplashScreen
 import com.example.elsewhere.ui.theme.EchoAmber
 import com.example.elsewhere.ui.theme.Ground
 import com.example.elsewhere.ui.theme.MutedText
 import com.example.elsewhere.ui.theme.Surface
 import com.example.elsewhere.ui.welcome.WelcomeScreen
+import com.example.elsewhere.ui.components.Starfield
+import com.example.elsewhere.ui.theme.BeaconTeal
 
 private data class TopLevelTab(val route: Any, val label: String, val icon: ImageVector)
 
@@ -64,7 +68,7 @@ fun ElsewhereNavHost(
         containerColor = Ground,
         bottomBar = {
             if (showTabs) {
-                NavigationBar(containerColor = Surface) {
+                NavigationBar(containerColor = Ground) {
                     topLevelTabs.forEach { tab ->
                         NavigationBarItem(
                             selected = currentDestination.isOn(tab.route),
@@ -73,8 +77,8 @@ fun ElsewhereNavHost(
                             label = { Text(tab.label) },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = Ground,
-                                selectedTextColor = EchoAmber,
-                                indicatorColor = EchoAmber,
+                                selectedTextColor = BeaconTeal,
+                                indicatorColor = BeaconTeal,
                                 unselectedIconColor = MutedText,
                                 unselectedTextColor = MutedText,
                             ),
@@ -84,14 +88,26 @@ fun ElsewhereNavHost(
             }
         },
     ) { padding ->
-        NavHost(
-            navController = navController,
-            // TODO: start at MapRoute once a signed-in session is stored.
-            startDestination = WelcomeRoute,
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
         ) {
+            Starfield(modifier = Modifier.fillMaxSize())
+            NavHost(
+                navController = navController,
+                startDestination = SplashRoute,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+            composable<SplashRoute> {
+                SplashScreen(
+                    onFinished = {
+                        navController.navigate(NearbyRoute) {
+                            popUpTo(SplashRoute) { inclusive = true }
+                        }
+                    },
+                )
+            }
             composable<WelcomeRoute> {
                 WelcomeScreen(
                     onSendCode = {
@@ -153,6 +169,7 @@ fun ElsewhereNavHost(
                 navController.navigate(route) { launchSingleTop = true }
             }
             onOpened()
+        }
         }
     }
 }

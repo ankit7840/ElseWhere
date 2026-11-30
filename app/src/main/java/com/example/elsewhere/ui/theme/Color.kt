@@ -2,12 +2,12 @@ package com.example.elsewhere.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// "Campus at dusk" palette from the prototype.
-val Ground = Color(0xFF161A33)
-val Surface = Color(0xFF1E2342)
-val Line = Color(0xFF2C3260)
-val WarmText = Color(0xFFF1EEE6)
-val MutedText = Color(0xFFA9A9C2)
+// "ElseWhere sector" palette: an original deep-space mission-control look.
+val Ground = Color(0xFF090D1F)
+val Surface = Color(0xFF11182F)
+val Line = Color(0xFF28345E)
+val WarmText = Color(0xFFF7F4EA)
+val MutedText = Color(0xFFAEB8D6)
 
 /** Echoes are amber: lanterns left in places. */
 val EchoAmber = Color(0xFFF4B860)

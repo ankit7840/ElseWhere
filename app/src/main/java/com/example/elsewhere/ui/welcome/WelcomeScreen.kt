@@ -1,6 +1,7 @@
 package com.example.elsewhere.ui.welcome
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +23,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.elsewhere.ui.theme.EchoAmber
 import com.example.elsewhere.ui.theme.MutedText
+import com.example.elsewhere.ui.theme.Ground
+import com.example.elsewhere.ui.theme.BeaconTeal
+import com.example.elsewhere.ui.components.CrewAgent
+import com.example.elsewhere.ui.components.Starfield
 
 private const val PHONE_DIGITS = 10
 
@@ -33,12 +38,16 @@ private const val PHONE_DIGITS = 10
 fun WelcomeScreen(onSendCode: (phone: String) -> Unit, modifier: Modifier = Modifier) {
     var phone by rememberSaveable { mutableStateOf("") }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 32.dp),
-        verticalArrangement = Arrangement.Center,
-    ) {
+    Box(modifier.fillMaxSize()) {
+        Starfield(modifier = Modifier.fillMaxSize())
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+        CrewAgent(accent = BeaconTeal, modifier = Modifier.height(92.dp).fillMaxWidth())
+        Spacer(Modifier.height(12.dp))
         Text("Elsewhere", style = MaterialTheme.typography.displaySmall, color = EchoAmber)
         Spacer(Modifier.height(12.dp))
         Text(
@@ -71,5 +80,6 @@ fun WelcomeScreen(onSendCode: (phone: String) -> Unit, modifier: Modifier = Modi
             style = MaterialTheme.typography.bodySmall,
             color = MutedText,
         )
+        }
     }
 }
