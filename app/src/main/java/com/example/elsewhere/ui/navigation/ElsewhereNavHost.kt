@@ -35,6 +35,7 @@ import com.example.elsewhere.ui.footprint.FootprintScreen
 import com.example.elsewhere.ui.map.MapScreen
 import com.example.elsewhere.ui.nearby.NearbyScreen
 import com.example.elsewhere.ui.nearby.ReplyChatScreen
+import com.example.elsewhere.ui.splash.SplashScreen
 import com.example.elsewhere.ui.theme.EchoAmber
 import com.example.elsewhere.ui.theme.Ground
 import com.example.elsewhere.ui.theme.MutedText
@@ -86,12 +87,20 @@ fun ElsewhereNavHost(
     ) { padding ->
         NavHost(
             navController = navController,
-            // TODO: start at MapRoute once a signed-in session is stored.
-            startDestination = WelcomeRoute,
+            startDestination = SplashRoute,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
         ) {
+            composable<SplashRoute> {
+                SplashScreen(
+                    onFinished = {
+                        navController.navigate(NearbyRoute) {
+                            popUpTo(SplashRoute) { inclusive = true }
+                        }
+                    },
+                )
+            }
             composable<WelcomeRoute> {
                 WelcomeScreen(
                     onSendCode = {
