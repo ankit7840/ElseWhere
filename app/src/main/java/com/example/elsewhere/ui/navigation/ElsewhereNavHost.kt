@@ -35,6 +35,7 @@ import com.example.elsewhere.ui.footprint.FootprintScreen
 import com.example.elsewhere.ui.map.MapScreen
 import com.example.elsewhere.ui.nearby.NearbyScreen
 import com.example.elsewhere.ui.nearby.ReplyChatScreen
+import com.example.elsewhere.ui.splash.SplashScreen
 import com.example.elsewhere.ui.theme.EchoAmber
 import com.example.elsewhere.ui.theme.Ground
 import com.example.elsewhere.ui.theme.MutedText
@@ -87,11 +88,20 @@ fun ElsewhereNavHost(
         NavHost(
             navController = navController,
             // TODO: start at MapRoute once a signed-in session is stored.
-            startDestination = WelcomeRoute,
+            startDestination = SplashRoute,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
         ) {
+            composable<SplashRoute> {
+                SplashScreen(
+                    onFinished = {
+                        navController.navigate(MapRoute) {
+                            popUpTo(SplashRoute) { inclusive = true }
+                        }
+                    },
+                )
+            }
             composable<WelcomeRoute> {
                 WelcomeScreen(
                     onSendCode = {
@@ -146,9 +156,9 @@ fun ElsewhereNavHost(
                     ?: ChatScreenTracker.beaconIdOf(request)?.let(::ReplyChatRoute)
             }
             if (route != null) {
-                // A cold start lands on Welcome; skip past it as "Send code" does.
-                if (navController.currentDestination.isOn(WelcomeRoute)) {
-                    navController.navigate(MapRoute) { popUpTo(WelcomeRoute) { inclusive = true } }
+                // A cold start lands on Splash; skip it before opening the notification target.
+                if (navController.currentDestination.isOn(SplashRoute)) {
+                    navController.navigate(MapRoute) { popUpTo(SplashRoute) { inclusive = true } }
                 }
                 navController.navigate(route) { launchSingleTop = true }
             }
