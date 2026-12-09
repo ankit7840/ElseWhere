@@ -1,6 +1,5 @@
 package com.example.elsewhere.ui.nearby
 
-import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
@@ -21,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -61,7 +61,6 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -70,6 +69,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.elsewhere.domain.model.BeaconCategory
 import com.example.elsewhere.domain.model.NearbyBeacon
+import com.example.elsewhere.ui.components.CrewmateAvatar
+import com.example.elsewhere.ui.components.crewmateColor
+import com.example.elsewhere.ui.components.rememberReduceMotion
 import com.example.elsewhere.ui.theme.BeaconTeal
 import com.example.elsewhere.ui.theme.Ground
 import com.example.elsewhere.ui.theme.Line
@@ -223,6 +225,7 @@ private fun RadarBeacon(
     val density = LocalDensity.current
     val nodePx = with(density) { NodeSize.toPx() }
     val gapPx = with(density) { CalloutGap.toPx() }
+    val accent = beacon.category.crewmateColor
 
     // Glide when the signal changes (walking closer or away) or the slot changes.
     val angle by animateFloatAsState(RadarLayout.angleOf(slot), tween(600), label = "angle")
@@ -257,7 +260,7 @@ private fun RadarBeacon(
                 val base = size.minDimension / 2
                 drawCircle(
                     Brush.radialGradient(
-                        listOf(BeaconTeal.copy(alpha = 0.18f + 0.45f * glow), Color.Transparent),
+                        listOf(accent.copy(alpha = 0.18f + 0.45f * glow), Color.Transparent),
                         this.center,
                         base * (1.35f + 0.35f * glow),
                     ),
@@ -265,7 +268,7 @@ private fun RadarBeacon(
                 )
                 if (selected) {
                     val p = pulse.value
-                    drawCircle(BeaconTeal.copy(alpha = 0.6f * (1f - p)), base * (1.05f + 0.45f * p), style = Stroke(2.dp.toPx()))
+                    drawCircle(accent.copy(alpha = 0.6f * (1f - p)), base * (1.05f + 0.45f * p), style = Stroke(2.dp.toPx()))
                 }
             }
             .semantics { contentDescription = "${beacon.category.label} Beacon, ${beacon.closeness.label}" },
@@ -275,11 +278,14 @@ private fun RadarBeacon(
                 .matchParentSize()
                 .clip(CircleShape)
                 .background(Surface)
-                .border(if (selected) 3.dp else 2.dp, BeaconTeal.copy(alpha = if (selected) 1f else 0.75f), CircleShape)
+                .border(if (selected) 3.dp else 2.dp, accent.copy(alpha = if (selected) 1f else 0.75f), CircleShape)
                 .clickable(onClick = onSelect),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(beacon.category.icon, contentDescription = null, tint = BeaconTeal)
+            CrewmateAvatar(
+                color = beacon.category.crewmateColor,
+                modifier = Modifier.fillMaxSize(0.78f),
+            )
         }
         if (chatting) {
             Box(
@@ -308,13 +314,13 @@ private fun RadarBeacon(
             .graphicsLayer { alpha = appear.value.coerceIn(0f, 1f) }
             .clip(RoundedCornerShape(14.dp))
             .background(Surface.copy(alpha = 0.92f))
-            .border(1.dp, if (selected) BeaconTeal else Line, RoundedCornerShape(14.dp))
+            .border(1.dp, if (selected) accent else Line, RoundedCornerShape(14.dp))
             .clickable(onClick = onSelect)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(beacon.category.label, style = MaterialTheme.typography.labelMedium, color = BeaconTeal, maxLines = 1)
+            Text(beacon.category.label, style = MaterialTheme.typography.labelMedium, color = accent, maxLines = 1)
             Spacer(Modifier.weight(1f))
             Text(beacon.closeness.label, style = MaterialTheme.typography.labelSmall, color = MutedText, maxLines = 1)
             TrendArrow(trend)
@@ -349,12 +355,3 @@ val BeaconCategory.icon: ImageVector
         BeaconCategory.LostFound -> Icons.Outlined.Search
         BeaconCategory.Hangout -> Icons.Outlined.Groups
     }
-
-/** Honors "Remove animations" in accessibility settings with a still radar. */
-@Composable
-private fun rememberReduceMotion(): Boolean {
-    val context = LocalContext.current
-    return remember {
-        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-    }
-}

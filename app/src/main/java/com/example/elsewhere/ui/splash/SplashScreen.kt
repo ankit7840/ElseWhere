@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.elsewhere.ui.components.drawCrewmate
 import com.example.elsewhere.ui.theme.BeaconTeal
 import com.example.elsewhere.ui.theme.EchoAmber
 import com.example.elsewhere.ui.theme.Ground
@@ -275,48 +276,6 @@ private fun DrawScope.drawSplashStory(progress: Float, cycle: Float) {
             drawCrewmate(center + Offset(0f, bobY), 44.dp.toPx(), Color(0xFF38FEDC))
         }
     }
-}
-
-private fun DrawScope.drawCrewmate(center: Offset, height: Float, color: Color) {
-    val width = height * 0.72f
-    val bodyTop = center.y - height * 0.43f
-    val bodyLeft = center.x - width * 0.5f
-    val bodySize = Size(width, height * 0.86f)
-    val outline = Color(0xFF0A0B14)
-    val stroke = Stroke(width = 1.5.dp.toPx())
-
-    drawRoundRect(
-        color = outline,
-        topLeft = Offset(bodyLeft - 3.dp.toPx(), center.y - height * 0.2f),
-        size = Size(width * 0.2f, height * 0.52f),
-        cornerRadius = androidx.compose.ui.geometry.CornerRadius(height * 0.1f),
-    )
-    drawRoundRect(
-        color = color,
-        topLeft = Offset(bodyLeft, bodyTop),
-        size = bodySize,
-        cornerRadius = androidx.compose.ui.geometry.CornerRadius(height * 0.28f),
-    )
-    drawRoundRect(
-        color = outline,
-        topLeft = Offset(bodyLeft, bodyTop),
-        size = bodySize,
-        cornerRadius = androidx.compose.ui.geometry.CornerRadius(height * 0.28f),
-        style = stroke,
-    )
-    drawRoundRect(
-        color = Color(0xFFEEF2F8),
-        topLeft = Offset(center.x - width * 0.32f, center.y - height * 0.3f),
-        size = Size(width * 0.62f, height * 0.31f),
-        cornerRadius = androidx.compose.ui.geometry.CornerRadius(height * 0.16f),
-    )
-    drawRoundRect(
-        color = outline,
-        topLeft = Offset(center.x - width * 0.32f, center.y - height * 0.3f),
-        size = Size(width * 0.62f, height * 0.31f),
-        cornerRadius = androidx.compose.ui.geometry.CornerRadius(height * 0.16f),
-        style = stroke,
-    )
 }
 
 private fun DrawScope.drawTypingBubble(center: Offset, scale: Float, cycle: Float) {

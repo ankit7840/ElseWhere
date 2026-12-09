@@ -1,5 +1,10 @@
 package com.example.elsewhere.ui.map
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,18 +35,25 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.elsewhere.domain.model.Spot
+import com.example.elsewhere.ui.components.rememberReduceMotion
 import com.example.elsewhere.ui.theme.BeaconTeal
 import com.example.elsewhere.ui.theme.EchoAmber
 import com.example.elsewhere.ui.theme.Ground
@@ -49,6 +61,8 @@ import com.example.elsewhere.ui.theme.Line
 import com.example.elsewhere.ui.theme.MutedText
 import com.example.elsewhere.ui.theme.Surface
 import com.example.elsewhere.ui.theme.WarmText
+import kotlin.math.PI
+import kotlin.math.sin
 
 @Composable
 fun MapScreen(
@@ -100,6 +114,17 @@ private fun SketchMap(
     selectedSpotId: String?,
     onSpotClick: (String) -> Unit,
 ) {
+    val reduceMotion = rememberReduceMotion()
+    val transition = rememberInfiniteTransition(label = "map markers")
+    val moving = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2_400, easing = LinearEasing)),
+        label = "marker cycle",
+    )
+    val still = remember { mutableFloatStateOf(0f) }
+    val cycle: State<Float> = if (reduceMotion) still else moving
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Canvas(Modifier.fillMaxSize()) {
             val step = 72.dp.toPx()
@@ -134,6 +159,7 @@ private fun SketchMap(
             SealedPin(
                 spot = spot,
                 selected = spot.id == selectedSpotId,
+                cycle = cycle,
                 onClick = { onSpotClick(spot.id) },
                 modifier = Modifier
                     .offset(x, y)
@@ -148,11 +174,31 @@ private fun fraction(value: Double, min: Double, max: Double): Float =
 
 /** A glowing blur that says something is here without revealing what. */
 @Composable
-private fun SealedPin(spot: Spot, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun SealedPin(
+    spot: Spot,
+    selected: Boolean,
+    cycle: State<Float>,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val sealed = spot.sealedCount > 0
     val glow = if (sealed) EchoAmber else EchoAmber.copy(alpha = 0.5f)
     Box(
         modifier = modifier
+            .drawBehind {
+                repeat(2) { index ->
+                    val phase = (cycle.value + index * 0.5f) % 1f
+                    drawCircle(
+                        color = glow.copy(alpha = 0.35f * (1f - phase)),
+                        radius = size.minDimension * (0.16f + phase * 0.42f),
+                        center = center,
+                        style = Stroke(width = 1.5.dp.toPx()),
+                    )
+                }
+            }
+            .graphicsLayer {
+                translationY = sin(cycle.value * 2f * PI).toFloat() * 2.dp.toPx()
+            }
             .clip(CircleShape)
             .clickable(onClick = onClick)
             .semantics {

@@ -44,8 +44,10 @@ import com.example.elsewhere.BuildConfig
 import com.example.elsewhere.domain.model.BeaconCategory
 import com.example.elsewhere.domain.model.NearbyBeacon
 import com.example.elsewhere.ui.components.ChoiceChips
+import com.example.elsewhere.ui.components.CrewmateAvatar
 import com.example.elsewhere.ui.components.EmptyState
 import com.example.elsewhere.ui.components.ReportDialog
+import com.example.elsewhere.ui.components.crewmateColor
 import com.example.elsewhere.ui.permissions.BluetoothGate
 import com.example.elsewhere.ui.theme.BeaconTeal
 import com.example.elsewhere.ui.theme.Ground
@@ -215,9 +217,12 @@ private fun BeaconCard(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(beacon.category.icon, contentDescription = null, tint = BeaconTeal, modifier = Modifier.size(16.dp))
+            CrewmateAvatar(
+                color = beacon.category.crewmateColor,
+                modifier = Modifier.size(24.dp),
+            )
             Spacer(Modifier.width(6.dp))
-            Text(beacon.category.label, style = MaterialTheme.typography.labelMedium, color = BeaconTeal)
+            Text(beacon.category.label, style = MaterialTheme.typography.labelMedium, color = beacon.category.crewmateColor)
             Text(" · ${beacon.closeness.label}", style = MaterialTheme.typography.labelMedium, color = MutedText)
             if (trend != SignalTrend.Steady) {
                 Spacer(Modifier.width(8.dp))

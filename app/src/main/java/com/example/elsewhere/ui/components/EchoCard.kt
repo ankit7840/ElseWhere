@@ -32,7 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -127,7 +126,7 @@ fun EchoCard(
     }
 }
 
-/** Sample data uses "sample:" URIs, drawn as a dusk gradient until real photos come from the API. */
+/** Sample data uses "sample:" URIs, drawn as an amber gradient until real photos come from the API. */
 @Composable
 fun EchoPhoto(uri: String, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(14.dp)
@@ -138,7 +137,7 @@ fun EchoPhoto(uri: String, modifier: Modifier = Modifier) {
     if (uri.startsWith("sample:")) {
         Box(
             modifier = photoModifier.background(
-                Brush.verticalGradient(listOf(Color(0xFF3B3F7A), Color(0xFFB0695A), EchoAmber)),
+                Brush.verticalGradient(listOf(Ground, Surface, EchoAmber)),
             ),
             contentAlignment = Alignment.Center,
         ) {
